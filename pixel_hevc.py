@@ -14,7 +14,7 @@ Needs ffmpeg + ffprobe in PATH (exiftool optional but recommended).
 """
 import json, os, shutil, subprocess, sys, time
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 QUALITY_CRF = 16          # libx265 slow; see docs/MEASUREMENTS.md
 FAST_X265_CRF = 18        # fallback when no GPU encoder works

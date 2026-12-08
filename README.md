@@ -25,35 +25,43 @@ Both are visually lossless. Hardware encoders use simpler, fixed-function search
 
 Full measurements: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 
+**GPU support status:** AMD AMF is measured (table above). NVIDIA NVENC, Intel Quick Sync and Apple VideoToolbox are implemented with equivalent 10-bit constant-quality settings, but have not been measured yet.
+- NVIDIA needs a GTX 10xx (Pascal) or newer card for 10-bit HEVC, and a current driver.
+- The script tests each GPU encoder on a short clip and uses the first one that works, so an unsupported GPU simply falls back to the next option.
+
 ## Requirements
 
 - **Python 3.8+**
 - **FFmpeg 5.1+** with `libx265` and an AV1 decoder (`libdav1d`) — `ffmpeg` and `ffprobe` in `PATH`
 - **ExifTool** (optional, strongly recommended — restores GPS in the native Pixel format)
 
-| OS | Install |
-|---|---|
-| Windows | `winget install Python.Python.3.12 Gyan.FFmpeg OliverBetz.ExifTool` |
-| macOS | `brew install python ffmpeg exiftool` |
-| Ubuntu / Debian | `sudo apt install python3 ffmpeg libimage-exiftool-perl` |
-| Fedora | `sudo dnf install python3 ffmpeg perl-Image-ExifTool` (ffmpeg from RPM Fusion) |
+Every archive includes a dependency installer (step 1 below). It installs or updates all three and checks that FFmpeg has `libx265` and an AV1 decoder. It is safe to run again. Add `--check` to only see what is installed.
+
+| OS | Installer | Uses |
+|---|---|---|
+| Windows 10/11 | `windows\install-dependencies.bat` | winget: newest `Python.Python.3.x`, `Gyan.FFmpeg`, `OliverBetz.ExifTool` |
+| macOS | `bash macos/install-dependencies.sh` | Homebrew. If it is missing, the script shows the official install command and asks first. |
+| Linux | `bash linux/install-dependencies.sh` | apt / dnf / pacman / zypper. On Fedora it offers to enable RPM Fusion for the full FFmpeg. |
 
 ## Install & use
 
 Download the archive for your OS from **[Releases](https://github.com/WerewolfQND/pixel-hevc/releases/latest)** — `pixel-hevc-<version>-windows.zip`, `-macos.zip` or `-linux.zip` — and unpack it anywhere. Keep the folder structure: the launchers look for `pixel_hevc.py` one level up.
 
 ### Windows
-- Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
-- Or run `windows\install-sendto.bat` once. Then: select files/folder → right-click → **Send to** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*. On Windows 11, Send to is under **Show more options**. `uninstall-sendto.bat` removes it.
+1. Run `windows\install-dependencies.bat` once, then close and reopen any open terminal windows.
+2. Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
+3. Or run `windows\install-sendto.bat` once. Then: select files/folder → right-click → **Send to** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*. On Windows 11, Send to is under **Show more options**. `uninstall-sendto.bat` removes it.
 
 ### macOS
-1. In Terminal: `bash macos/make-droplets.sh`. This creates two apps in the `macos` folder.
-2. Drag videos or folders onto *HEVC-CPU-slower-but-HQ.app* / *HEVC-GPU-faster-but-LQ.app*. You can keep them in the Dock. Progress opens in Terminal.
-3. The first time, macOS may ask to allow the app to control Terminal: click **OK**. If Gatekeeper blocks the app: right-click → **Open**.
+1. In Terminal: `bash macos/install-dependencies.sh`.
+2. Then `bash macos/make-droplets.sh`. This creates two apps in the `macos` folder.
+3. Drag videos or folders onto *HEVC-CPU-slower-but-HQ.app* / *HEVC-GPU-faster-but-LQ.app*. You can keep them in the Dock. Progress opens in Terminal.
+4. The first time, macOS may ask to allow the app to control Terminal: click **OK**. If Gatekeeper blocks the app: right-click → **Open**.
 
 ### Linux (GNOME Files / Nautilus)
-1. `bash linux/install-nautilus-scripts.sh`
-2. Select files/folder → right-click → **Scripts** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*.
+1. `bash linux/install-dependencies.sh`
+2. `bash linux/install-nautilus-scripts.sh`
+3. Select files/folder → right-click → **Scripts** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*.
 
 To uninstall: `rm ~/.local/share/nautilus/scripts/HEVC-*`.
 
