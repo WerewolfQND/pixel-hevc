@@ -16,23 +16,22 @@ The original files are never modified or overwritten. Output goes next to the so
 
 ## Why this tool
 
-**The problem.** Pixel phones save Video Boost and Night Sight Video results as AV1 10-bit HDR (HLG). Many TVs, editors, older PCs and Apple devices can't play or import AV1. Converting them usually costs you HDR, quality, location or a lot of disk space.
+**The problem.** Pixel phones save Video Boost and Night Sight Video results as AV1 10-bit HDR (HLG). Many TVs, editors, older PCs and Apple devices can't play or import AV1. Converting them usually costs you HDR, quality, location data or a lot of disk space.
 
-**Compared with the alternatives:**
+**Compared with the alternatives** (at the time of writing):
 
-| | pixel-hevc | Google Photos "export" | HandBrake | Online converters |
-|---|---|---|---|---|
-| HDR HLG 10-bit kept | ✅ verified per file | ✅ | ⚠️ needs manual 10-bit settings; HDR handling documented mainly for HDR10 | ❌ usually 8-bit SDR |
-| File size | ~1.4× the AV1 | ~10× the AV1 (138 Mbit/s) | depends on settings | varies |
-| GPS, dates, Google/Android tags | ✅ copied with ExifTool | ❌ GPS dropped | ❌ most metadata not carried over | ❌ |
-| Audio | bit-exact copy | ✅ | re-encoded by default | re-encoded |
-| Variable frame rate | exact timestamps kept | ✅ | needs "Same as source" | varies |
-| Picture defects | none found | 2-px green stripe on the right edge | — | — |
-| Batch, 1–2 clicks | ✅ drag a folder / right-click | one file at a time | queue setup per batch | uploads one by one |
-| Privacy | runs locally | local | local | uploads your videos |
-| Automatic check of the result | frames, bit depth, colour tags | ❌ | ❌ | ❌ |
+| | pixel-hevc | Google Photos HEVC export | HandBrake |
+|---|---|---|---|
+| HDR HLG 10-bit | ✅ kept, verified per file | ✅ kept | ⚠️ HDR docs cover HDR10/PQ, not HLG ([docs](https://handbrake.fr/docs/en/latest/technical/hdr.html)) |
+| Size vs the AV1 original | ~1.4× (measured) | ~10× (138 Mbit/s, measured) | depends on manual settings |
+| GPS | ✅ (native Pixel `©xyz` via ExifTool) | ❌ dropped | ✅ location is passed through ([docs](https://handbrake.fr/docs/en/latest/advanced/metadata-passthru.html)) |
+| Creation date, Google/Android tags | ✅ | ❌ | ❌ not in the passthrough list |
+| Audio | bit-exact copy | ✅ | depends on audio settings |
+| Picture defects found in testing | none | 2-px green stripe on the right edge | not tested |
+| Batch | drag a folder / right-click Send to | one file at a time | a queue entry per file |
+| Automatic check of the result | frames, 10-bit, colour tags | ❌ | ❌ |
 
-HandBrake is an excellent general-purpose converter. pixel-hevc is narrower: it bakes in settings measured for exactly this kind of footage, so you don't have to tune anything.
+HandBrake and other general-purpose converters can do excellent work, but you have to configure every setting yourself. pixel-hevc is narrower: its settings were measured on exactly this kind of footage, so there is nothing to tune.
 
 ## Two modes
 
