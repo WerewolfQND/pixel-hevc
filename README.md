@@ -40,7 +40,7 @@ Full measurements: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 
 ## Install & use
 
-Download: **Code → Download ZIP** (or `git clone`) and unpack anywhere. Keep the folder structure — the launchers look for `pixel_hevc.py` one level up.
+Download the archive for your OS from **[Releases](https://github.com/WerewolfQND/pixel-hevc/releases/latest)** — `pixel-hevc-<version>-windows.zip`, `-macos.zip` or `-linux.zip` — and unpack it anywhere. Keep the folder structure: the launchers look for `pixel_hevc.py` one level up.
 
 ### Windows
 - Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
@@ -82,6 +82,13 @@ If anything differs, the file is kept as `<name>.HEVC.CHECK.mp4` and a warning i
 Edit the constants at the top of `pixel_hevc.py`:
 - `QUALITY_CRF = 16`. Lower means bigger and higher quality. **18** is ~1.1× the AV1 size at VMAF 99.98. Going above 18 is not recommended; going below 14 only wastes space.
 - `GPU` list — GPU encoder options (default constant QP 16/18).
+
+## Building release archives (maintainers)
+```
+python3 tools/build_release.py v<version>
+gh release upload v<version> dist/*.zip --clobber
+```
+Builds `dist/pixel-hevc-<version>-{windows,macos,linux}.zip` from the given tag: common files plus the platform folder, CRLF for `.bat`, exec bit for `.sh`.
 
 ## License
 [MIT](LICENSE)
