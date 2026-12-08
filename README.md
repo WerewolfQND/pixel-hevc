@@ -22,9 +22,9 @@ The original files are never modified or overwritten. Output goes next to the so
 
 | | pixel-hevc | Google Photos HEVC export | HandBrake |
 |---|---|---|---|
-| HDR HLG 10-bit | ✅ kept, verified per file | ✅ kept | ⚠️ HDR docs cover HDR10/PQ, not HLG ([docs](https://handbrake.fr/docs/en/latest/technical/hdr.html)) |
+| HDR HLG 10-bit | ✅ kept, verified per file | ✅ kept | ⚠️ HDR docs cover HDR10, HDR10+ and Dolby Vision; HLG is not mentioned ([docs](https://github.com/HandBrake/handbrake-docs/blob/master/source/docs/en/latest/technical/hdr.markdown)) |
 | Size vs the AV1 original | ~1.4× (measured) | ~10× (138 Mbit/s, measured) | depends on manual settings |
-| GPS | ✅ (native Pixel `©xyz` via ExifTool) | ❌ dropped | ✅ location is passed through ([docs](https://handbrake.fr/docs/en/latest/advanced/metadata-passthru.html)) |
+| GPS | ✅ (native Pixel `©xyz` via ExifTool) | ❌ dropped | ⚠️ only with "Passthru common Metadata" enabled ([docs](https://github.com/HandBrake/handbrake-docs/blob/master/source/docs/en/latest/advanced/metadata-passthru.markdown)) |
 | Creation date, Google/Android tags | ✅ | ❌ | ❌ not in the passthrough list |
 | Audio | bit-exact copy | ✅ | depends on audio settings |
 | Picture defects found in testing | none | 2-px green stripe on the right edge | not tested |
