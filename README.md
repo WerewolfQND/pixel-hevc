@@ -2,8 +2,6 @@
 
 **Convert Google Pixel *Video Boost* / *Night Sight Video* clips (AV1, 10-bit HDR HLG) to HEVC — in one or two clicks, for a whole batch or folder, without visible quality loss and without losing HDR, GPS or dates.**
 
-🇺🇦 [Українською](README.uk.md)
-
 Pixel's processed Video Boost / Night Sight Video files are AV1 10-bit HLG. Many players, editors, TVs and Apple devices still can't play AV1 well. The built-in "export" in Google Photos makes huge HEVC files (≈10× the AV1 size), drops GPS and — in our tests — adds a 2-pixel green stripe on the right edge.
 
 `pixel-hevc` re-encodes them to HEVC Main10 and keeps:
