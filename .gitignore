@@ -10,3 +10,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 dist/
+# release archives are built into dist/ and attached to releases, never committed
+*.zip
