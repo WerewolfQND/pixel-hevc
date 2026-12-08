@@ -14,6 +14,26 @@ Pixel's processed Video Boost / Night Sight Video files are AV1 10-bit HLG. Many
 
 The original files are never modified or overwritten. Output goes next to the source as `<name>.HEVC.mp4`.
 
+## Why this tool
+
+**The problem.** Pixel phones save Video Boost and Night Sight Video results as AV1 10-bit HDR (HLG). Many TVs, editors, older PCs and Apple devices can't play or import AV1. Converting them usually costs you HDR, quality, location or a lot of disk space.
+
+**Compared with the alternatives:**
+
+| | pixel-hevc | Google Photos "export" | HandBrake | Online converters |
+|---|---|---|---|---|
+| HDR HLG 10-bit kept | ✅ verified per file | ✅ | ⚠️ needs manual 10-bit settings; HDR handling documented mainly for HDR10 | ❌ usually 8-bit SDR |
+| File size | ~1.4× the AV1 | ~10× the AV1 (138 Mbit/s) | depends on settings | varies |
+| GPS, dates, Google/Android tags | ✅ copied with ExifTool | ❌ GPS dropped | ❌ most metadata not carried over | ❌ |
+| Audio | bit-exact copy | ✅ | re-encoded by default | re-encoded |
+| Variable frame rate | exact timestamps kept | ✅ | needs "Same as source" | varies |
+| Picture defects | none found | 2-px green stripe on the right edge | — | — |
+| Batch, 1–2 clicks | ✅ drag a folder / right-click | one file at a time | queue setup per batch | uploads one by one |
+| Privacy | runs locally | local | local | uploads your videos |
+| Automatic check of the result | frames, bit depth, colour tags | ❌ | ❌ | ❌ |
+
+HandBrake is an excellent general-purpose converter. pixel-hevc is narrower: it bakes in settings measured for exactly this kind of footage, so you don't have to tune anything.
+
 ## Two modes
 
 | Launcher | Encoder | Size vs AV1 | Quality (VMAF / PSNR-Y) | Speed (27 s 4K clip) |
