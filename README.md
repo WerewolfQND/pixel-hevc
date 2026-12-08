@@ -1,0 +1,89 @@
+# pixel-hevc
+
+**Convert Google Pixel *Video Boost* / *Night Sight Video* clips (AV1, 10-bit HDR HLG) to HEVC — in one or two clicks, for a whole batch or folder, without visible quality loss and without losing HDR, GPS or dates.**
+
+🇺🇦 [Українською](README.uk.md)
+
+Pixel's processed Video Boost / Night Sight Video files are AV1 10-bit HLG. Many players, editors, TVs and Apple devices still can't play AV1 well. The built-in "export" in Google Photos makes huge HEVC files (≈10× the AV1 size), drops GPS and — in our tests — adds a 2-pixel green stripe on the right edge.
+
+`pixel-hevc` re-encodes them to HEVC Main10 and keeps:
+
+- 10-bit, BT.2020 primaries, **HLG** transfer (HDR stays HDR)
+- every frame and the original variable frame rate timestamps
+- audio bit-for-bit (stream copy)
+- creation date, GPS location (`©xyz`, the same atom Pixel writes) and Google/Android tags (via exiftool)
+- `hvc1` tag (needed by Apple Photos / QuickTime / iOS)
+
+The original files are never modified or overwritten. Output goes next to the source as `<name>.HEVC.mp4`.
+
+## Two modes
+
+| Launcher | Encoder | Size vs AV1 | Quality (VMAF / PSNR-Y) | Speed (27 s 4K clip) |
+|---|---|---|---|---|
+| **HEVC-CPU-slower-but-HQ** (default) | libx265 10-bit, preset slow, CRF 16 | ~1.36× | 100.0 / 54.9 dB | ~5 min (Ryzen 7 5800X) |
+| **HEVC-GPU-faster-but-LQ** (`--fast`) | AMD AMF / NVIDIA NVENC / Intel QSV / Apple VideoToolbox, 10-bit constant QP | ~1.95× | 99.99 / 54.2 dB | ~15 s (RX 6800 XT) |
+
+Both are visually lossless. Hardware encoders use simpler, fixed-function search, so they need ~40 % more bitrate for the same quality. If no GPU encoder works, `--fast` falls back to libx265 `medium` CRF 18.
+
+Full measurements: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
+
+## Requirements
+
+- **Python 3.8+**
+- **FFmpeg 5.1+** with `libx265` and an AV1 decoder (`libdav1d`) — `ffmpeg` and `ffprobe` in `PATH`
+- **ExifTool** (optional, strongly recommended — restores GPS in the native Pixel format)
+
+| OS | Install |
+|---|---|
+| Windows | `winget install Python.Python.3.12 Gyan.FFmpeg OliverBetz.ExifTool` |
+| macOS | `brew install python ffmpeg exiftool` |
+| Ubuntu / Debian | `sudo apt install python3 ffmpeg libimage-exiftool-perl` |
+| Fedora | `sudo dnf install python3 ffmpeg perl-Image-ExifTool` (ffmpeg from RPM Fusion) |
+
+## Install & use
+
+Download: **Code → Download ZIP** (or `git clone`) and unpack anywhere. Keep the folder structure — the launchers look for `pixel_hevc.py` one level up.
+
+### Windows
+- Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
+- Or run `windows\install-sendto.bat` once. Then: select files/folder → right-click → **Send to** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*. On Windows 11, Send to is under **Show more options**. `uninstall-sendto.bat` removes it.
+
+### macOS
+1. In Terminal: `bash macos/make-droplets.sh`. This creates two apps in the `macos` folder.
+2. Drag videos or folders onto *HEVC-CPU-slower-but-HQ.app* / *HEVC-GPU-faster-but-LQ.app*. You can keep them in the Dock. Progress opens in Terminal.
+3. The first time, macOS may ask to allow the app to control Terminal: click **OK**. If Gatekeeper blocks the app: right-click → **Open**.
+
+### Linux (GNOME Files / Nautilus)
+1. `bash linux/install-nautilus-scripts.sh`
+2. Select files/folder → right-click → **Scripts** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*.
+
+To uninstall: `rm ~/.local/share/nautilus/scripts/HEVC-*`.
+
+### Command line (any OS)
+```
+python3 pixel_hevc.py [--fast] [--all] <files or folders>...
+```
+- `--fast` — GPU mode.
+- `--all` — also convert non-AV1 videos (by default only AV1 is converted; HEVC files and existing outputs are skipped).
+- Folders are scanned non-recursively for `.mp4 .mov .mkv .m4v`.
+
+## Safety checks
+
+After every encode the script compares the output with the source:
+- frame count;
+- 10-bit pixel format;
+- colour transfer and primaries.
+
+If anything differs, the file is kept as `<name>.HEVC.CHECK.mp4` and a warning is printed. Encoding goes to a temporary `.HEVC.part.mp4` first, so an interrupted run never leaves a half-written file under the final name.
+
+## What is *not* preserved
+- Google's **C2PA** content credentials. Any re-encode invalidates the signature by design.
+- The Google `mett` metadata track (internal, not used by players).
+
+## Tuning
+Edit the constants at the top of `pixel_hevc.py`:
+- `QUALITY_CRF = 16`. Lower means bigger and higher quality. **18** is ~1.1× the AV1 size at VMAF 99.98. Going above 18 is not recommended; going below 14 only wastes space.
+- `GPU` list — GPU encoder options (default constant QP 16/18).
+
+## License
+[MIT](LICENSE)

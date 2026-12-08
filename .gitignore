@@ -1,0 +1,11 @@
+# videos and outputs never belong in the repo
+*.mp4
+*.mov
+*.mkv
+*.m4v
+# generated macOS droplets
+macos/*.app/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
