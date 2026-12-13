@@ -1,38 +1,154 @@
 #!/usr/bin/env python3
 """pixel_hevc - convert Pixel Video Boost / Night Sight Video (AV1 10-bit HLG) to HEVC.
 
-Usage:  pixel_hevc.py [--fast] [--all] <files or folders>...
-  default  quality mode: libx265 10-bit, preset slow, CRF (see QUALITY_CRF)
-  --fast   GPU encoder if one works (AMD AMF / NVIDIA NVENC / Intel QSV / Apple VideoToolbox),
-           otherwise libx265 preset medium
-  --all    also convert non-AV1 videos (by default only AV1 sources are converted)
+Usage:  pixel_hevc.py [--fast] [--pause] <files or folders>...
+  default  CPU mode: libx265 10-bit, preset slow, CRF 16 (best quality, smallest files)
+  --fast   GPU mode: AMD AMF / NVIDIA NVENC / Intel QSV / Apple VideoToolbox, 10-bit
+           (falls back to libx265 preset medium if no GPU encoder works)
+  --pause  wait for a key press at the end (used by the launchers)
 
+Only AV1 videos are accepted; anything else is listed as rejected and left alone.
 Output: <name>.HEVC.mp4 next to the source. Sources are never modified or overwritten.
-Keeps: 10-bit, BT.2020 + HLG (or whatever the source is tagged with), VFR timestamps, all frames,
-audio bit-for-bit, creation date, GPS (exiftool, if installed, copies the remaining tags).
+Keeps: 10-bit, BT.2020 + HLG (or whatever the source is tagged with), orientation, VFR timestamps,
+all frames, audio bit-for-bit, creation date, GPS (exiftool copies the remaining tags).
 Needs ffmpeg + ffprobe in PATH (exiftool optional but recommended).
 """
-import json, os, shutil, subprocess, sys, time
+import json, os, shutil, subprocess, sys, threading, time
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 QUALITY_CRF = 16          # libx265 slow; see docs/MEASUREMENTS.md
 FAST_X265_CRF = 18        # fallback when no GPU encoder works
-VIDEO_EXT = {".mp4", ".mov", ".mkv", ".m4v"}
+VIDEO_EXT = {".mp4", ".mov", ".mkv", ".m4v", ".webm"}
 SUFFIX = ".HEVC.mp4"
+OUR_SUFFIXES = (".hevc.mp4", ".hevc.part.mp4", ".hevc.check.mp4")
+SPACE_FACTOR = 3.5        # free space needed, as a multiple of the source size (output + exiftool copy)
 
-# GPU encoders: (name, args). Quality-targeted (constant QP / quality), 10-bit.
+# GPU encoders: (ffmpeg name, label, args). Quality-targeted (constant QP / quality), 10-bit.
 GPU = [
-    ("hevc_amf", ["-c:v", "hevc_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "16", "-qp_p", "18",
-                  "-pix_fmt", "p010le", "-profile:v", "main10"]),
-    ("hevc_nvenc", ["-c:v", "hevc_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "constqp", "-qp", "18",
-                    "-pix_fmt", "p010le", "-profile:v", "main10"]),
-    ("hevc_qsv", ["-c:v", "hevc_qsv", "-preset", "slower", "-global_quality", "18",
-                  "-pix_fmt", "p010le", "-profile:v", "main10"]),
-    ("hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-q:v", "75",
-                           "-pix_fmt", "p010le", "-profile:v", "main10"]),
+    ("hevc_amf", "AMD AMF", ["-c:v", "hevc_amf", "-quality", "quality", "-rc", "cqp",
+                             "-qp_i", "16", "-qp_p", "18", "-pix_fmt", "p010le", "-profile:v", "main10"]),
+    ("hevc_nvenc", "NVIDIA NVENC", ["-c:v", "hevc_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "constqp",
+                                    "-qp", "18", "-pix_fmt", "p010le", "-profile:v", "main10"]),
+    ("hevc_qsv", "Intel Quick Sync", ["-c:v", "hevc_qsv", "-preset", "slower", "-global_quality", "18",
+                                      "-pix_fmt", "p010le", "-profile:v", "main10"]),
+    ("hevc_videotoolbox", "Apple VideoToolbox", ["-c:v", "hevc_videotoolbox", "-q:v", "75",
+                                                 "-pix_fmt", "p010le", "-profile:v", "main10"]),
 ]
 
+# exiftool: copy every tag from the source, except the ones that describe the new video stream
+# (geometry/rotation, durations, codec, encoder) - those must stay as ffmpeg wrote them.
+EXIF_EXCLUDE = ["Rotation", "MatrixStructure", "ImageWidth", "ImageHeight", "SourceImageWidth",
+                "SourceImageHeight", "Duration", "TrackDuration", "MediaDuration", "CompressorID",
+                "CompressorName", "BitDepth", "VideoFrameRate", "Encoder", "HandlerType",
+                "MediaDataSize", "MediaDataOffset", "TimeScale", "MediaTimeScale"]
+
+
+# --------------------------------------------------------------------------------------- console
+
+def _enable_vt():
+    """Turn on ANSI escape processing in the Windows console. True if escapes will work."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if not k.GetConsoleMode(h, ctypes.byref(mode)):
+            return False
+        return bool(k.SetConsoleMode(h, mode.value | 0x0004))
+    except Exception:
+        return False
+
+
+class Term:
+    def __init__(self):
+        for s in (sys.stdout, sys.stderr):
+            try:
+                s.reconfigure(errors="replace")
+            except AttributeError:
+                pass
+        self.tty = sys.stdout.isatty()
+        self.ansi = self.tty and _enable_vt() and os.environ.get("TERM") != "dumb"
+        self.color = self.ansi and "NO_COLOR" not in os.environ
+        try:
+            "█░═║╔╗╚╝─✔✘⚠→·×".encode(sys.stdout.encoding or "ascii")
+            self.uni = True
+        except (UnicodeEncodeError, LookupError):
+            self.uni = False
+        self.live_lines = 0
+        self.last_bar = ""
+
+    # symbols with ASCII fallbacks
+    def sym(self, u, a):
+        return u if self.uni else a
+
+    def paint(self, text, color):
+        codes = {"green": "32", "yellow": "33", "red": "31", "gray": "90", "cyan": "36", "bold": "1"}
+        return f"\x1b[{codes[color]}m{text}\x1b[0m" if self.color else text
+
+    def width(self):
+        return max(40, shutil.get_terminal_size((100, 25)).columns - 1)
+
+    def fit(self, text, width=None):
+        w = width or self.width()
+        return text if len(text) <= w else text[:w - 1] + self.sym("…", "~")
+
+    def print(self, text="", color=None):
+        print(self.paint(text, color) if color else text, flush=True)
+
+    # live area: a few lines rewritten in place while a video is encoding
+    def live(self, lines):
+        """lines: list of (text, color). Rewrites the previous live block in place."""
+        if self.ansi:
+            out = ""
+            if self.live_lines:
+                out += f"\x1b[{self.live_lines}A"
+            for text, color in lines:
+                t = self.fit(text)
+                out += "\x1b[2K" + (self.paint(t, color) if color else t) + "\n"
+            sys.stdout.write(out)
+            sys.stdout.flush()
+            self.live_lines = len(lines)
+        elif self.tty:  # no ANSI: one line, rewritten with \r
+            text, _ = lines[-1]
+            sys.stdout.write("\r" + self.fit(text).ljust(self.width()))
+            sys.stdout.flush()
+            self.live_lines = -1
+
+    def end_live(self, lines):
+        """Replace the live block with its final lines and keep them."""
+        if self.ansi:
+            self.live(lines)
+        else:
+            if self.live_lines == -1:
+                sys.stdout.write("\r" + " " * self.width() + "\r")
+            for text, color in lines:
+                self.print(self.fit(text), color)
+        self.live_lines = 0
+
+    def bar(self, frac, width):
+        frac = min(max(frac, 0.0), 1.0)
+        full = int(round(frac * width))
+        return self.sym("█", "#") * full + self.sym("░", "-") * (width - full)
+
+
+T = None  # Term instance, created in main()
+
+
+def hms(seconds):
+    if seconds is None or seconds != seconds or seconds < 0:
+        return "--:--:--"
+    s = int(round(seconds))
+    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def size_mb(n):
+    return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
+
+
+# ---------------------------------------------------------------------------------------- tools
 
 def tool(name):
     p = shutil.which(name)
@@ -47,16 +163,24 @@ FFMPEG, FFPROBE, EXIFTOOL = tool("ffmpeg"), tool("ffprobe"), tool("exiftool")
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          stdin=subprocess.DEVNULL, **kw)
 
 
 def probe(path):
     r = run([FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path])
-    return json.loads(r.stdout or "{}")
+    try:
+        return json.loads(r.stdout or "{}")
+    except json.JSONDecodeError:
+        return {}
 
 
 def vstream(info):
-    return next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+    """First real video stream (cover art / attached pictures are ignored)."""
+    for s in info.get("streams", []):
+        if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic"):
+            return s
+    return None
 
 
 def count_frames(path):
@@ -66,6 +190,16 @@ def count_frames(path):
         return int(r.stdout.strip().split(",")[0])
     except ValueError:
         return -1
+
+
+def rotation(v):
+    for sd in v.get("side_data_list", []) or []:
+        if "rotation" in sd:
+            try:
+                return int(float(sd["rotation"])) % 360
+            except (TypeError, ValueError):
+                pass
+    return 0
 
 
 def color_args(v):
@@ -90,129 +224,395 @@ def x265_args(v, crf, preset):
         p.append("range=full")
     elif v.get("color_range") == "tv":
         p.append("range=limited")
-    pix = "yuv420p10le"
-    return ["-c:v", "libx265", "-preset", preset, "-crf", str(crf), "-pix_fmt", pix,
+    return ["-c:v", "libx265", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p10le",
             "-profile:v", "main10", "-x265-params", ":".join(p)]
 
 
-_gpu_cache = None
-
-
-def pick_gpu():
-    global _gpu_cache
-    if _gpu_cache is not None:
-        return _gpu_cache
-    _gpu_cache = False
-    for name, args in GPU:
-        r = run([FFMPEG, "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+def pick_encoder(fast):
+    """(label, args_builder) for the whole batch."""
+    if not fast:
+        return f"CPU {T.sym('·', '-')} libx265 slow, CRF {QUALITY_CRF} (best quality, smallest files)", \
+            lambda v: x265_args(v, QUALITY_CRF, "slow")
+    for name, label, args in GPU:
+        # 10-bit test clip, same pixel format and profile as the real encode
+        r = run([FFMPEG, "-hide_banner", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
                  "testsrc2=s=1280x720:d=0.2", "-frames:v", "3"] + args + ["-f", "null", "-"])
         if r.returncode == 0:
-            _gpu_cache = (name, args)
-            break
-    return _gpu_cache
+            return f"GPU {T.sym('·', '-')} {label} ({name}), constant quality 10-bit", lambda v, a=args: list(a)
+    return f"GPU not available {T.sym('→', '->')} CPU libx265 medium, CRF {FAST_X265_CRF}", \
+        lambda v: x265_args(v, FAST_X265_CRF, "medium")
 
 
-def convert(src, fast, conv_all):
-    base = src[:-len(os.path.splitext(src)[1])]
-    if src.endswith(SUFFIX):
-        return "skip (already output)"
-    dst = base + SUFFIX
-    if os.path.exists(dst):
-        return "skip (exists: %s)" % os.path.basename(dst)
+def describe(v, info):
+    bits = "10-bit" if "10" in (v.get("pix_fmt") or "") else "8-bit"
+    trc = {"arib-std-b67": "HLG", "smpte2084": "PQ"}.get(v.get("color_transfer"), "SDR")
+    w, h = v.get("width", 0), v.get("height", 0)
+    if rotation(v) in (90, 270):
+        w, h = h, w
+    dur = float(info.get("format", {}).get("duration") or v.get("duration") or 0)
+    return f"{(v.get('codec_name') or '?').upper()} {bits} {trc} {T.sym('·', '|')} {w}x{h} " \
+           f"{T.sym('·', '|')} {hms(dur)}"
+
+
+# -------------------------------------------------------------------------------------- convert
+
+class Cancelled(Exception):
+    pass
+
+
+class Result:
+    def __init__(self, src):
+        self.src = src
+        self.status = "skip"     # ok | warn | fail | skip | reject | cancel
+        self.msg = ""
+        self.secs = 0.0
+        self.in_size = os.path.getsize(src) if os.path.exists(src) else 0
+        self.out_size = 0
+        self.fps = None
+
+
+def encode(cmd, total_frames, duration, idx, total, name):
+    """Run ffmpeg with -progress, draw the live block. Returns (returncode, stderr_text, avg_fps)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                            text=True, encoding="utf-8", errors="replace", bufsize=1)
+    err = []
+    th = threading.Thread(target=lambda: err.extend(proc.stderr.readlines()), daemon=True)
+    th.start()
+    t0 = time.time()
+    st = {}
+    last_draw = 0.0
+    dot = T.sym("·", "|")
+
+    def draw(final=False):
+        el = time.time() - t0
+        frame = int(st.get("frame", "0") or 0)
+        try:
+            out_t = int(st.get("out_time_us", "0")) / 1e6
+        except ValueError:
+            out_t = 0.0
+        if total_frames > 0:
+            frac = frame / total_frames
+        else:
+            frac = out_t / duration if duration else 0.0
+        frac = min(frac, 1.0)
+        fps = frame / el if el > 0 else 0.0
+        media_t = frac * duration if duration else out_t
+        speed = media_t / el if el > 0 else 0.0
+        eta = (el * (1 - frac) / frac) if frac > 0.01 else None
+        frames_txt = f"frame {frame}/{total_frames}" if total_frames > 0 else f"frame {frame}"
+        stats = f"   {frames_txt} {dot} {fps:.1f} fps {dot} speed {speed:.2f}x {dot} " \
+                f"elapsed {hms(el)} {dot} ETA {hms(eta)}"
+        label = f"   Video {idx} of {total}  "
+        pct = f" {frac * 100:5.1f}%"
+        bw = max(10, min(40, T.width() - len(label) - len(pct)))
+        T.last_bar = label + T.bar(frac, bw) + pct
+        T.live([(stats, None), (T.last_bar, "yellow")])
+        return fps
+
+    T.last_bar = f"   Video {idx} of {total}  " + T.bar(0, 30) + "   0.0%"
+    T.live([(f"   starting {dot} ETA --:--:--", None), (T.last_bar, "yellow")])
+    avg_fps = None
+    try:
+        for line in proc.stdout:
+            k, _, val = line.strip().partition("=")
+            st[k] = val
+            if k == "progress":
+                now = time.time()
+                if now - last_draw > 0.25 or val == "end":
+                    avg_fps = draw()
+                    last_draw = now
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise Cancelled()
+    th.join(timeout=5)
+    return proc.returncode, "".join(err).strip(), avg_fps
+
+
+def convert(src, idx, total, enc_label, enc_builder):
+    r = Result(src)
+    name = os.path.basename(src)
+    root, _ = os.path.splitext(src)
+    dst, tmp, chk = root + SUFFIX, root + ".HEVC.part.mp4", root + ".HEVC.CHECK.mp4"
+    ok_s, bad_s, warn_s, skip_s = T.sym("✔", "OK"), T.sym("✘", "X"), T.sym("⚠", "!"), T.sym("–", "-")
+    head = f"[{idx}/{total}] {name}"
+
     info = probe(src)
     v = vstream(info)
     if not v:
-        return "skip (no video)"
-    if v.get("codec_name") == "hevc":
-        return "skip (already HEVC)"
-    if v.get("codec_name") != "av1" and not conv_all:
-        return "skip (%s, not AV1; use --all)" % v.get("codec_name")
+        r.status, r.msg = "reject", "not a readable video"
+        T.print(T.fit(f"{head}  {bad_s} rejected: {r.msg}"), "red")
+        return r
+    if v.get("codec_name") != "av1":
+        r.status, r.msg = "reject", f"not AV1 ({v.get('codec_name')})"
+        T.print(T.fit(f"{head}  {bad_s} rejected: {r.msg}"), "red")
+        return r
+    if os.path.exists(dst):
+        r.status, r.msg = "skip", "already converted"
+        T.print(T.fit(f"{head}  {skip_s} skipped: {os.path.basename(dst)} already exists"), "gray")
+        return r
+    free = shutil.disk_usage(os.path.dirname(os.path.abspath(src))).free
+    if free < r.in_size * SPACE_FACTOR:
+        r.status, r.msg = "fail", f"not enough disk space ({size_mb(free)} free)"
+        T.print(T.fit(f"{head}  {bad_s} {r.msg}"), "red")
+        return r
 
-    if fast:
-        g = pick_gpu()
-        if g:
-            enc_name, enc = g[0], g[1] + color_args(v)
-        else:
-            enc_name, enc = "libx265 medium", x265_args(v, FAST_X265_CRF, "medium") + color_args(v)
-    else:
-        enc_name, enc = f"libx265 slow CRF{QUALITY_CRF}", x265_args(v, QUALITY_CRF, "slow") + color_args(v)
-
-    tmp = base + ".HEVC.part.mp4"
-    cmd = [FFMPEG, "-hide_banner", "-v", "error", "-stats", "-y", "-i", src,
+    T.print(T.fit(head), "bold")
+    T.print(T.fit(f"   {describe(v, info)}  {T.sym('→', '->')}  {enc_label}"), "gray")
+    total_frames = count_frames(src)
+    duration = float(info.get("format", {}).get("duration") or 0)
+    enc = enc_builder(v) + color_args(v)
+    cmd = [FFMPEG, "-hide_banner", "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1",
+           "-stats_period", "0.5", "-y", "-i", src,
            "-map", "0:v:0", "-map", "0:a?", "-c:a", "copy", "-map_metadata", "0",
-           "-fps_mode", "passthrough"] + enc + ["-tag:v", "hvc1", "-movflags", "+faststart+use_metadata_tags", tmp]
-    print(f"  encoder: {enc_name}")
-    t = time.time()
-    r = subprocess.run(cmd)
-    if r.returncode != 0:
+           "-fps_mode", "passthrough"] + enc + \
+          ["-tag:v", "hvc1", "-movflags", "+faststart+use_metadata_tags", tmp]
+    t0 = time.time()
+    try:
+        code, err, r.fps = encode(cmd, total_frames, duration, idx, total, name)
+    except Cancelled:
         if os.path.exists(tmp):
             os.remove(tmp)
-        return "FAILED (ffmpeg exit %d)" % r.returncode
+        r.status, r.msg, r.secs = "cancel", "cancelled by user", time.time() - t0
+        T.end_live([(f"   {bad_s} Cancelled after {hms(r.secs)} {T.sym('·', '|')} partial file removed", "red"),
+                    (T.last_bar, "red")])
+        raise
+    r.secs = time.time() - t0
+    if code != 0:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        r.status = "fail"
+        r.msg = (err.splitlines() or [f"ffmpeg exit code {code}"])[-1]
+        T.end_live([(f"   {bad_s} FAILED after {hms(r.secs)}: {r.msg}", "red"), (T.last_bar, "red")])
+        return r
 
-    # verification: frame count, 10-bit, colour tags
+    # verification: frame count, 10-bit, colour tags, orientation
     ov = vstream(probe(tmp)) or {}
     problems = []
-    fs, fo = count_frames(src), count_frames(tmp)
-    if fs != fo:
-        problems.append(f"frames {fo} != {fs}")
-    if "10" not in ov.get("pix_fmt", ""):
-        problems.append("not 10-bit: " + ov.get("pix_fmt", "?"))
+    fo = count_frames(tmp)
+    if total_frames != fo:
+        problems.append(f"frames {fo} vs {total_frames}")
+    if "10" not in (ov.get("pix_fmt") or ""):
+        problems.append("not 10-bit (" + (ov.get("pix_fmt") or "?") + ")")
     for k in ("color_transfer", "color_primaries"):
-        if v.get(k) and ov.get(k) != v.get(k):
-            problems.append(f"{k} {ov.get(k)} != {v.get(k)}")
-    if problems:
-        os.replace(tmp, base + ".HEVC.CHECK.mp4")
-        return "WARNING: " + "; ".join(problems) + " (kept as .HEVC.CHECK.mp4)"
+        if v.get(k) and v.get(k) != "unknown" and ov.get(k) != v.get(k):
+            problems.append(f"{k} {ov.get(k)} vs {v.get(k)}")
 
-    if EXIFTOOL:  # restore GPS (©xyz), Google/Android keys, dates exactly as in the source
-        run([EXIFTOOL, "-q", "-q", "-overwrite_original", "-tagsFromFile", src, "-all:all", "-unsafe", tmp])
+    meta_note = ""
+    if EXIFTOOL:  # restore GPS (©xyz), Google/Android keys and dates exactly as in the source
+        cmd = [EXIFTOOL, "-q", "-q", "-m", "-overwrite_original", "-tagsFromFile", src, "-all:all", "-unsafe"]
+        cmd += [f"--{t}" for t in EXIF_EXCLUDE] + [tmp]
+        er = run(cmd)
+        if er.returncode != 0:
+            problems.append("metadata copy failed: " + (er.stderr.strip().splitlines() or ["exiftool error"])[-1])
+    else:
+        meta_note = "  (exiftool not found: GPS may be incomplete)"
+
+    def disp(s):
+        w, h = s.get("width", 0), s.get("height", 0)
+        return (h, w) if rotation(s) in (90, 270) else (w, h)
+    ov2 = vstream(probe(tmp)) or {}
+    if disp(ov2) != disp(v):
+        problems.append(f"orientation {disp(ov2)} vs {disp(v)}")
+
+    r.out_size = os.path.getsize(tmp)
+    ratio = f"{r.out_size / r.in_size:.2f}{T.sym('×', 'x')}" if r.in_size else ""
+    sizes = f"{size_mb(r.in_size)} {T.sym('→', '->')} {size_mb(r.out_size)} ({ratio})"
+    bar_done = f"   Video {idx} of {total}  " + T.bar(1.0, max(10, min(40, T.width() - 24))) + "  100%"
+    if problems:
+        os.replace(tmp, chk)
+        r.status, r.msg = "warn", "; ".join(problems)
+        T.end_live([(f"   {warn_s} Check failed: {r.msg} {T.sym('→', '->')} kept as {os.path.basename(chk)}", "red"),
+                    (bar_done, "red")])
+        return r
     os.replace(tmp, dst)
     st = os.stat(src)
     os.utime(dst, (st.st_atime, st.st_mtime))
-    mb_s, mb_d = st.st_size / 1e6, os.path.getsize(dst) / 1e6
-    return f"OK {os.path.basename(dst)}  {mb_s:.0f} MB -> {mb_d:.0f} MB, {time.time() - t:.0f}s" + \
-        ("" if EXIFTOOL else "  (exiftool not found: GPS may be incomplete)")
+    r.status = "ok"
+    fps_txt = f" {T.sym('·', '|')} {r.fps:.1f} fps" if r.fps else ""
+    T.end_live([(f"   {ok_s} Done in {hms(r.secs)}{fps_txt} {T.sym('·', '|')} {sizes} {T.sym('·', '|')} "
+                 f"checks OK{meta_note}", "green"), (bar_done, "green")])
+    return r
 
+
+# ------------------------------------------------------------------------------------- batch
 
 def collect(paths):
-    out = []
+    out, seen = [], set()
     for p in paths:
+        p = os.path.abspath(p)
         if os.path.isdir(p):
-            for f in sorted(os.listdir(p)):
-                fp = os.path.join(p, f)
-                if os.path.isfile(fp) and os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                    out.append(fp)
+            items = [os.path.join(p, f) for f in sorted(os.listdir(p), key=str.lower)]
+            items = [f for f in items if os.path.isfile(f) and os.path.splitext(f)[1].lower() in VIDEO_EXT]
         elif os.path.isfile(p):
-            out.append(p)
+            items = [p]
+        else:
+            continue
+        for f in items:
+            if f.lower().endswith(OUR_SUFFIXES):   # our own outputs and leftovers
+                continue
+            key = os.path.normcase(f)
+            if key not in seen:
+                seen.add(key)
+                out.append(f)
     return out
 
 
-def main():
+def header(enc_label, n):
+    w = min(T.width(), 78)
+    tl, tr, bl, br, hz, vt = (T.sym(c, a) for c, a in
+                              (("╔", "+"), ("╗", "+"), ("╚", "+"), ("╝", "+"), ("═", "="), ("║", "|")))
+    lines = [f"pixel-hevc {__version__}  {T.sym('·', '-')}  Pixel AV1 HDR {T.sym('→', '->')} HEVC 10-bit, "
+             f"no visible loss",
+             f"Mode: {enc_label}",
+             f"{n} video file(s) queued {T.sym('·', '-')} output: <name>{SUFFIX} next to each source"]
+    T.print(tl + hz * (w - 2) + tr, "cyan")
+    for ln in lines:
+        ln = T.fit(ln, w - 4)
+        T.print(vt + " " + ln.ljust(w - 4) + " " + vt, "cyan")
+    T.print(bl + hz * (w - 2) + br, "cyan")
+    T.print()
+
+
+def report(results, total_secs, cancelled):
+    w = min(T.width(), 78)
+    hz, ln = T.sym("═", "="), T.sym("─", "-")
+    count = {k: sum(1 for r in results if r.status == k) for k in ("ok", "warn", "fail", "reject", "skip", "cancel")}
+    ok_s, bad_s, warn_s, skip_s = T.sym("✔", "OK"), T.sym("✘", "X"), T.sym("⚠", "!"), T.sym("–", "-")
+    T.print()
+    T.print(hz * w, "cyan")
+    T.print(" SUMMARY", "bold")
+    parts = [(f"{ok_s} {count['ok']} converted", "green")]
+    if count["warn"]:
+        parts.append((f"{warn_s} {count['warn']} failed checks", "red"))
+    if count["fail"]:
+        parts.append((f"{bad_s} {count['fail']} failed", "red"))
+    if count["reject"]:
+        parts.append((f"{bad_s} {count['reject']} rejected (not AV1 video)", "red"))
+    if count["skip"]:
+        parts.append((f"{skip_s} {count['skip']} already done", "gray"))
+    if count["cancel"]:
+        parts.append((f"{bad_s} cancelled", "red"))
+    print(" " + "   ".join(T.paint(t, c) for t, c in parts), flush=True)
+    done = [r for r in results if r.status == "ok"]
+    insz, outsz = sum(r.in_size for r in done), sum(r.out_size for r in done)
+    sz = f" {T.sym('·', '|')} {size_mb(insz)} {T.sym('→', '->')} {size_mb(outsz)}" if done else ""
+    T.print(f" Total time {hms(total_secs)}{sz}")
+    T.print(ln * w, "gray")
+    icon = {"ok": (ok_s, "green"), "warn": (warn_s, "red"), "fail": (bad_s, "red"), "reject": (bad_s, "red"),
+            "skip": (skip_s, "gray"), "cancel": (bad_s, "red")}
+    for r in results:
+        s, c = icon[r.status]
+        if r.status == "ok":
+            fps = f"{r.fps:5.1f} fps  " if r.fps else ""
+            detail = f"{hms(r.secs)}  {fps}{size_mb(r.in_size)} {T.sym('→', '->')} {size_mb(r.out_size)}"
+        else:
+            detail = r.msg
+        name = os.path.basename(r.src)
+        room = w - len(detail) - 6
+        if len(name) <= room:
+            T.print(f" {s} {name.ljust(room)}  {detail}", c)
+        else:  # long name: own line, details right-aligned below
+            T.print(T.fit(f" {s} {name}", w), c)
+            T.print(T.fit(f"{detail:>{w}}", w), c)
+    T.print(hz * w, "cyan")
+    bad = count["warn"] + count["fail"] + count["reject"] + count["cancel"]
+    if cancelled:
+        T.print(" Cancelled. Videos already finished are kept; the interrupted one was removed.", "red")
+    elif bad:
+        T.print(" Some videos need attention (see the red lines above).", "red")
+    elif count["ok"]:
+        T.print(" All videos converted successfully.", "green")
+    else:
+        T.print(" Nothing to convert.", "gray")
+    return bad
+
+
+def wait_key():
+    if not sys.stdin or not sys.stdin.isatty():
+        return
+    print("\nPress any key to close...", end="", flush=True)
     try:
-        sys.stdout.reconfigure(errors="replace")
-    except AttributeError:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.getwch()
+        else:
+            import termios, tty
+            fd = sys.stdin.fileno()
+            old = termios.tcgetattr(fd)
+            try:
+                tty.setraw(fd)
+                sys.stdin.read(1)
+            finally:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    except (Exception, KeyboardInterrupt):
         pass
+    print()
+
+
+def main():
+    global T
+    T = Term()
     args = sys.argv[1:]
     fast = "--fast" in args
-    conv_all = "--all" in args
+    pause = "--pause" in args
+    unknown = [a for a in args if a.startswith("--") and a not in ("--fast", "--pause")]
     paths = [a for a in args if not a.startswith("--")]
-    if not FFMPEG or not FFPROBE:
-        print("ffmpeg/ffprobe not found in PATH. See README.")
-        return 2
-    files = collect(paths)
-    if not files:
-        print(__doc__)
-        return 1
-    print(f"{len(files)} file(s), mode: {'FAST' if fast else 'QUALITY'}")
-    bad = 0
-    for i, f in enumerate(files, 1):
-        print(f"[{i}/{len(files)}] {os.path.basename(f)}")
-        res = convert(f, fast, conv_all)
-        bad += res.startswith(("FAILED", "WARNING"))
-        print("  " + res)
-    print("Done." if not bad else f"Done, {bad} problem(s).")
-    return 1 if bad else 0
+    try:
+        if unknown:
+            T.print(f"Unknown option(s): {' '.join(unknown)}", "red")
+            T.print(__doc__)
+            return 2
+        if not FFMPEG or not FFPROBE:
+            T.print("ffmpeg/ffprobe not found. Run the install-dependencies script for your OS (see README).",
+                    "red")
+            return 2
+        files = collect(paths)
+        if not files:
+            T.print("No video files given. Drag videos or a folder onto the launcher.", "red")
+            T.print(__doc__)
+            return 1
+        enc_label, enc_builder = pick_encoder(fast)
+        header(enc_label, len(files))
+        results, cancelled = [], False
+        t0 = time.time()
+        for i, f in enumerate(files, 1):
+            try:
+                results.append(convert(f, i, len(files), enc_label, enc_builder))
+            except Cancelled:
+                r = Result(f)
+                r.status, r.msg = "cancel", "cancelled by user"
+                results.append(r)
+                cancelled = True
+                break
+            except KeyboardInterrupt:
+                part = os.path.splitext(f)[0] + ".HEVC.part.mp4"
+                if os.path.exists(part):
+                    os.remove(part)
+                T.end_live([(f"   {T.sym('✘', 'X')} Cancelled", "red")]) if T.live_lines else None
+                r = Result(f)
+                r.status, r.msg = "cancel", "cancelled by user"
+                results.append(r)
+                cancelled = True
+                break
+            except Exception as e:  # never lose the report because of one file
+                r = Result(f)
+                r.status, r.msg = "fail", f"{type(e).__name__}: {e}"
+                results.append(r)
+                T.end_live([(f"   {T.sym('✘', 'X')} {r.msg}", "red")])
+        bad = report(results, time.time() - t0, cancelled)
+        return 130 if cancelled else (1 if bad else 0)
+    finally:
+        if pause:
+            wait_key()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.0 — 2026-12-13
+- New console UI:
+  - a header;
+  - per video, a live stats line (frame, fps, speed, elapsed, ETA) and a "Video N of M" progress bar with percent, both updated in place;
+  - green / yellow / red status colours;
+  - a final summary (results per file, total time, sizes) before "Press any key";
+  - all times shown as HH:MM:SS;
+  - ASCII fallback when the console can't show Unicode or colours.
+- Only AV1 videos are accepted. Other or broken files are rejected and left untouched (`--all` removed).
+- Ctrl+C cancels cleanly: the running ffmpeg is stopped, the partial file is deleted and the summary is still shown.
+- Fixed: on Windows, when a conversion reported a problem, the launcher could run the whole batch a second time with `python` (the `py ... || python ...` fallback).
+- Fixed: the GPU mode showed `q=-0.0`. Hardware encoders don't report a quantizer to ffmpeg; the new UI no longer shows it.
+- Fixed: "speed" counted the copied audio and ran ahead of the video at the start; it is now based on encoded frames.
+- Send to shortcuts now start Python directly, so file names with `& ^ %` and long selections work.
+- Checks added:
+  - free disk space before each video;
+  - display orientation after encoding;
+  - ExifTool errors are reported instead of being ignored.
+- ExifTool no longer copies geometry, rotation, duration or codec tags from the source.
+- Cover-art streams are ignored when detecting the video stream.
+- Our own `.HEVC.part/.CHECK` leftovers are ignored when scanning folders.
+- ffmpeg runs with `-nostdin`, so key presses in the console can't interfere with it.
+
 ## 1.0.1 — 2026-12-08
 - New: dependency installers in every archive.
   - Windows `install-dependencies.bat` uses winget: newest Python 3.x, FFmpeg full build, ExifTool.

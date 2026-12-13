@@ -14,7 +14,7 @@ on open theItems
   end repeat
   tell application \"Terminal\"
     activate
-    do script \"export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; python3 \" & quoted form of \"$ROOT/pixel_hevc.py\" & \"$flag\" & args
+    do script \"export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; python3 \" & quoted form of \"$ROOT/pixel_hevc.py\" & \"$flag --pause\" & args
   end tell
 end open
 on run

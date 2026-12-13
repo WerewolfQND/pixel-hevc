@@ -70,6 +70,7 @@ Download the archive for your OS from **[Releases](https://github.com/WerewolfQN
 1. Run `windows\install-dependencies.bat` once, then close and reopen any open terminal windows.
 2. Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
 3. Or run `windows\install-sendto.bat` once. Then: select files/folder → right-click → **Send to** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*. On Windows 11, Send to is under **Show more options**. `uninstall-sendto.bat` removes it.
+   Send to is the recommended way: it starts Python directly. File names with `&`, `^` or `%` are safe there, and so are large selections. Drag-and-drop onto a `.bat` goes through `cmd`, which can break on such names and on very long selections.
 
 ### macOS
 1. In Terminal: `bash macos/install-dependencies.sh`.
@@ -86,20 +87,49 @@ To uninstall: `rm ~/.local/share/nautilus/scripts/HEVC-*`.
 
 ### Command line (any OS)
 ```
-python3 pixel_hevc.py [--fast] [--all] <files or folders>...
+python3 pixel_hevc.py [--fast] [--pause] <files or folders>...
 ```
 - `--fast` — GPU mode.
-- `--all` — also convert non-AV1 videos (by default only AV1 is converted; HEVC files and existing outputs are skipped).
-- Folders are scanned non-recursively for `.mp4 .mov .mkv .m4v`.
+- `--pause` — wait for a key press at the end (the launchers use it).
+- **Only AV1 videos are accepted.** Anything else (H.264, HEVC, broken files) is listed as *rejected* and left untouched. Videos that already have a `.HEVC.mp4` next to them are skipped.
+- Folders are scanned non-recursively for `.mp4 .mov .mkv .m4v .webm`.
+- Exit code: `0` all good, `1` something needs attention, `2` setup problem, `130` cancelled.
+
+## What you see while it runs
+
+```
+╔════════════════════════════════════════════════════════════════════════════╗
+║ pixel-hevc 1.1.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
+║ Mode: GPU · AMD AMF (hevc_amf), constant quality 10-bit                    ║
+║ 3 video file(s) queued · output: <name>.HEVC.mp4 next to each source       ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+[1/3] PXL_20261127_202825935.NS-02.MAIN.mp4
+   AV1 10-bit HLG · 2160x3840 · 00:00:27  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
+   ✔ Done in 00:00:14 · 61.0 fps · 45.2 MB → 87.3 MB (1.93×) · checks OK
+   Video 1 of 3  ████████████████████████████████████████  100%
+[2/3] PXL_20261128_191203114.NS-02.MAIN.mp4
+   AV1 10-bit HLG · 2160x3840 · 00:01:12  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
+   frame 1240/2160 · 58.5 fps · speed 1.95x · elapsed 00:00:21 · ETA 00:00:16
+   Video 2 of 3  ███████████████████████░░░░░░░░░░░░░░░░░  57.4%
+```
+- Green: done. Yellow: in progress. Red: rejected, failed or cancelled.
+- The two lines of the current video update in place.
+- At the end, a summary lists every file with its time and sizes, then waits for a key.
+- **Ctrl+C** stops cleanly. Finished videos are kept, and the half-written file is deleted.
 
 ## Safety checks
 
 After every encode the script compares the output with the source:
 - frame count;
 - 10-bit pixel format;
-- colour transfer and primaries.
+- colour transfer and primaries;
+- display orientation (width × height after rotation);
+- whether ExifTool succeeded in copying the metadata.
 
-If anything differs, the file is kept as `<name>.HEVC.CHECK.mp4` and a warning is printed. Encoding goes to a temporary `.HEVC.part.mp4` first, so an interrupted run never leaves a half-written file under the final name.
+Before each video it also checks free disk space (about 3.5× the source size is needed for the output plus ExifTool's temporary copy).
+
+If anything differs, the file is kept as `<name>.HEVC.CHECK.mp4` and it is shown in red. Encoding goes to a temporary `.HEVC.part.mp4` first, so an interrupted run never leaves a half-written file under the final name.
 
 ## What is *not* preserved
 - Google's **C2PA** content credentials. Any re-encode invalidates the signature by design.
