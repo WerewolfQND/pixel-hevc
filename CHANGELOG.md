@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2026-12-14
+- Open a launcher first, then drop videos or folders on its window and press Enter to start.
+- After each batch the window asks for the next one, so you can drop more files on it. Input made while a batch is running is discarded, so a new batch starts only after the previous summary. Empty Enter or `Q` closes the window.
+- Shorter summary at the end of a batch: counts, total time, size before → after with ratio, average fps. The per-file list is gone (each file's result is already shown above).
+- macOS: opening a droplet without files now starts the same interactive window.
+
 ## 1.1.0 — 2026-12-13
 - New console UI:
   - a header;

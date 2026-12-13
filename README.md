@@ -68,14 +68,14 @@ Download the archive for your OS from **[Releases](https://github.com/WerewolfQN
 
 ### Windows
 1. Run `windows\install-dependencies.bat` once, then close and reopen any open terminal windows.
-2. Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`.
+2. Drag files or a folder onto `windows\HEVC-CPU-slower-but-HQ.bat` or `windows\HEVC-GPU-faster-but-LQ.bat`. Or double-click one of them first and then drop videos on its window.
 3. Or run `windows\install-sendto.bat` once. Then: select files/folder → right-click → **Send to** → *HEVC-CPU-slower-but-HQ* / *HEVC-GPU-faster-but-LQ*. On Windows 11, Send to is under **Show more options**. `uninstall-sendto.bat` removes it.
    Send to is the recommended way: it starts Python directly. File names with `&`, `^` or `%` are safe there, and so are large selections. Drag-and-drop onto a `.bat` goes through `cmd`, which can break on such names and on very long selections.
 
 ### macOS
 1. In Terminal: `bash macos/install-dependencies.sh`.
 2. Then `bash macos/make-droplets.sh`. This creates two apps in the `macos` folder.
-3. Drag videos or folders onto *HEVC-CPU-slower-but-HQ.app* / *HEVC-GPU-faster-but-LQ.app*. You can keep them in the Dock. Progress opens in Terminal.
+3. Drag videos or folders onto *HEVC-CPU-slower-but-HQ.app* / *HEVC-GPU-faster-but-LQ.app*, or open one and drop videos on its Terminal window. You can keep them in the Dock.
 4. The first time, macOS may ask to allow the app to control Terminal: click **OK**. If Gatekeeper blocks the app: right-click → **Open**.
 
 ### Linux (GNOME Files / Nautilus)
@@ -87,10 +87,10 @@ To uninstall: `rm ~/.local/share/nautilus/scripts/HEVC-*`.
 
 ### Command line (any OS)
 ```
-python3 pixel_hevc.py [--fast] [--pause] <files or folders>...
+python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 ```
 - `--fast` — GPU mode.
-- `--pause` — wait for a key press at the end (the launchers use it).
+- `--pause` — after each batch, ask for the next one instead of exiting (the launchers use it). Without files, the script always asks.
 - **Only AV1 videos are accepted.** Anything else (H.264, HEVC, broken files) is listed as *rejected* and left untouched. Videos that already have a `.HEVC.mp4` next to them are skipped.
 - Folders are scanned non-recursively for `.mp4 .mov .mkv .m4v .webm`.
 - Exit code: `0` all good, `1` something needs attention, `2` setup problem, `130` cancelled.
@@ -99,9 +99,9 @@ python3 pixel_hevc.py [--fast] [--pause] <files or folders>...
 
 ```
 ╔════════════════════════════════════════════════════════════════════════════╗
-║ pixel-hevc 1.1.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
+║ pixel-hevc 1.2.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
 ║ Mode: GPU · AMD AMF (hevc_amf), constant quality 10-bit                    ║
-║ 3 video file(s) queued · output: <name>.HEVC.mp4 next to each source       ║
+║ Output: <name>.HEVC.mp4 next to each source · originals are never changed  ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
 [1/3] PXL_20261127_202825935.NS-02.MAIN.mp4
@@ -115,7 +115,8 @@ python3 pixel_hevc.py [--fast] [--pause] <files or folders>...
 ```
 - Green: done. Yellow: in progress. Red: rejected, failed or cancelled.
 - The two lines of the current video update in place.
-- At the end, a summary lists every file with its time and sizes, then waits for a key.
+- At the end of a batch, a short summary shows the counts, total time, total size before → after and the average fps.
+- Then the window waits for the next batch: drop more videos or folders on it and press **Enter**. An empty **Enter** or `Q` closes it. Keys pressed and files dropped *while a batch is running* are ignored, so a new batch can only start after the summary.
 - **Ctrl+C** stops cleanly. Finished videos are kept, and the half-written file is deleted.
 
 ## Safety checks

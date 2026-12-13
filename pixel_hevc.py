@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """pixel_hevc - convert Pixel Video Boost / Night Sight Video (AV1 10-bit HLG) to HEVC.
 
-Usage:  pixel_hevc.py [--fast] [--pause] <files or folders>...
+Usage:  pixel_hevc.py [--fast] [--pause] [<files or folders>...]
   default  CPU mode: libx265 10-bit, preset slow, CRF 16 (best quality, smallest files)
   --fast   GPU mode: AMD AMF / NVIDIA NVENC / Intel QSV / Apple VideoToolbox, 10-bit
            (falls back to libx265 preset medium if no GPU encoder works)
-  --pause  wait for a key press at the end (used by the launchers)
+  --pause  interactive: after each batch, ask for the next one (used by the launchers)
+
+Started without files in a terminal, it asks you to drop videos or folders on the window.
 
 Only AV1 videos are accepted; anything else is listed as rejected and left alone.
 Output: <name>.HEVC.mp4 next to the source. Sources are never modified or overwritten.
@@ -15,7 +17,7 @@ Needs ffmpeg + ffprobe in PATH (exiftool optional but recommended).
 """
 import json, os, shutil, subprocess, sys, threading, time
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 QUALITY_CRF = 16          # libx265 slow; see docs/MEASUREMENTS.md
 FAST_X265_CRF = 18        # fallback when no GPU encoder works
@@ -462,96 +464,166 @@ def collect(paths):
     return out
 
 
-def header(enc_label, n):
+def header(enc_label):
     w = min(T.width(), 78)
     tl, tr, bl, br, hz, vt = (T.sym(c, a) for c, a in
                               (("╔", "+"), ("╗", "+"), ("╚", "+"), ("╝", "+"), ("═", "="), ("║", "|")))
     lines = [f"pixel-hevc {__version__}  {T.sym('·', '-')}  Pixel AV1 HDR {T.sym('→', '->')} HEVC 10-bit, "
              f"no visible loss",
              f"Mode: {enc_label}",
-             f"{n} video file(s) queued {T.sym('·', '-')} output: <name>{SUFFIX} next to each source"]
+             f"Output: <name>{SUFFIX} next to each source {T.sym('·', '-')} originals are never changed"]
     T.print(tl + hz * (w - 2) + tr, "cyan")
     for ln in lines:
         ln = T.fit(ln, w - 4)
         T.print(vt + " " + ln.ljust(w - 4) + " " + vt, "cyan")
     T.print(bl + hz * (w - 2) + br, "cyan")
-    T.print()
 
 
-def report(results, total_secs, cancelled):
+def report(results, total_secs, cancelled, batch_no):
+    """Short summary: counts, time, sizes. Per-file lines are already shown above."""
     w = min(T.width(), 78)
-    hz, ln = T.sym("═", "="), T.sym("─", "-")
+    hz, dot, arrow = T.sym("═", "="), T.sym("·", "|"), T.sym("→", "->")
     count = {k: sum(1 for r in results if r.status == k) for k in ("ok", "warn", "fail", "reject", "skip", "cancel")}
-    ok_s, bad_s, warn_s, skip_s = T.sym("✔", "OK"), T.sym("✘", "X"), T.sym("⚠", "!"), T.sym("–", "-")
+    ok_s, bad_s, skip_s = T.sym("✔", "OK"), T.sym("✘", "X"), T.sym("–", "-")
+    attention = count["warn"] + count["fail"]
     T.print()
     T.print(hz * w, "cyan")
-    T.print(" SUMMARY", "bold")
+    T.print(f" SUMMARY {dot} batch {batch_no}", "bold")
     parts = [(f"{ok_s} {count['ok']} converted", "green")]
-    if count["warn"]:
-        parts.append((f"{warn_s} {count['warn']} failed checks", "red"))
-    if count["fail"]:
-        parts.append((f"{bad_s} {count['fail']} failed", "red"))
+    if attention:
+        parts.append((f"{bad_s} {attention} need attention", "red"))
     if count["reject"]:
-        parts.append((f"{bad_s} {count['reject']} rejected (not AV1 video)", "red"))
+        parts.append((f"{bad_s} {count['reject']} rejected (not AV1)", "red"))
     if count["skip"]:
         parts.append((f"{skip_s} {count['skip']} already done", "gray"))
     if count["cancel"]:
         parts.append((f"{bad_s} cancelled", "red"))
     print(" " + "   ".join(T.paint(t, c) for t, c in parts), flush=True)
     done = [r for r in results if r.status == "ok"]
-    insz, outsz = sum(r.in_size for r in done), sum(r.out_size for r in done)
-    sz = f" {T.sym('·', '|')} {size_mb(insz)} {T.sym('→', '->')} {size_mb(outsz)}" if done else ""
-    T.print(f" Total time {hms(total_secs)}{sz}")
-    T.print(ln * w, "gray")
-    icon = {"ok": (ok_s, "green"), "warn": (warn_s, "red"), "fail": (bad_s, "red"), "reject": (bad_s, "red"),
-            "skip": (skip_s, "gray"), "cancel": (bad_s, "red")}
-    for r in results:
-        s, c = icon[r.status]
-        if r.status == "ok":
-            fps = f"{r.fps:5.1f} fps  " if r.fps else ""
-            detail = f"{hms(r.secs)}  {fps}{size_mb(r.in_size)} {T.sym('→', '->')} {size_mb(r.out_size)}"
-        else:
-            detail = r.msg
-        name = os.path.basename(r.src)
-        room = w - len(detail) - 6
-        if len(name) <= room:
-            T.print(f" {s} {name.ljust(room)}  {detail}", c)
-        else:  # long name: own line, details right-aligned below
-            T.print(T.fit(f" {s} {name}", w), c)
-            T.print(T.fit(f"{detail:>{w}}", w), c)
-    T.print(hz * w, "cyan")
-    bad = count["warn"] + count["fail"] + count["reject"] + count["cancel"]
+    line = f" Time {hms(total_secs)}"
+    if done:
+        insz, outsz = sum(r.in_size for r in done), sum(r.out_size for r in done)
+        fps = [r.fps for r in done if r.fps]
+        line += f" {dot} {size_mb(insz)} {arrow} {size_mb(outsz)} ({outsz / insz:.2f}{T.sym('×', 'x')})"
+        if fps:
+            line += f" {dot} avg {sum(fps) / len(fps):.1f} fps"
+    T.print(line)
+    bad = attention + count["reject"] + count["cancel"]
     if cancelled:
-        T.print(" Cancelled. Videos already finished are kept; the interrupted one was removed.", "red")
+        T.print(" Cancelled. Finished videos are kept; the interrupted one was removed.", "red")
     elif bad:
-        T.print(" Some videos need attention (see the red lines above).", "red")
+        T.print(" Some videos need attention: see the red lines above.", "red")
     elif count["ok"]:
         T.print(" All videos converted successfully.", "green")
     else:
-        T.print(" Nothing to convert.", "gray")
+        T.print(" Nothing new to convert.", "gray")
+    T.print(hz * w, "cyan")
     return bad
 
 
-def wait_key():
-    if not sys.stdin or not sys.stdin.isatty():
-        return
-    print("\nPress any key to close...", end="", flush=True)
+# --------------------------------------------------------------------------------- interactive
+
+def flush_input():
+    """Throw away anything typed or dropped while a batch was running."""
     try:
         if os.name == "nt":
             import msvcrt
-            msvcrt.getwch()
+            while msvcrt.kbhit():
+                msvcrt.getwch()
         else:
-            import termios, tty
-            fd = sys.stdin.fileno()
-            old = termios.tcgetattr(fd)
-            try:
-                tty.setraw(fd)
-                sys.stdin.read(1)
-            finally:
-                termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    except (Exception, KeyboardInterrupt):
+            import termios
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    except Exception:
         pass
-    print()
+
+
+def parse_drop(text):
+    """Split what a terminal pastes when files are dropped on it into paths."""
+    text = text.strip()
+    if text.startswith("& "):          # PowerShell-style drop
+        text = text[2:]
+    if os.name == "nt":                # "C:\a b\x.mp4" C:\y.mp4  (quotes only around paths with spaces)
+        import re
+        parts = [a if a else b for a, b in re.findall(r'"([^"]*)"|(\S+)', text)]
+    else:                              # macOS: My\ File.mp4 or 'My File.mp4'; Linux: 'My File.mp4'
+        import shlex
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            parts = text.split()
+    out = []
+    for p in parts:
+        p = p.strip().strip("'\"")
+        if p.lower().startswith("file://"):
+            from urllib.parse import unquote, urlparse
+            p = unquote(urlparse(p).path)
+            if os.name == "nt" and len(p) > 2 and p[0] == "/" and p[2] == ":":
+                p = p[1:]
+        if p:
+            out.append(p)
+    return out
+
+
+def ask_for_files():
+    """Prompt until the user drops something usable. Returns a list of files, or None to quit."""
+    while True:
+        flush_input()
+        T.print()
+        T.print(f"{T.sym('▶', '>')} Drop AV1 videos or a folder on this window and press Enter "
+                f"(empty Enter or Q to quit).", "cyan")
+        try:
+            line = input("> ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+        if line.strip().lower() in ("", "q", "quit", "exit"):
+            return None
+        paths = parse_drop(line)
+        missing = [p for p in paths if not os.path.exists(p)]
+        for p in missing:
+            T.print(T.fit(f"  {T.sym('✘', 'X')} not found: {p}"), "red")
+        files = collect([p for p in paths if os.path.exists(p)])
+        if files:
+            return files
+        if not missing:
+            T.print(f"  {T.sym('✘', 'X')} no video files there (.mp4 .mov .mkv .m4v .webm)", "red")
+
+
+def run_batch(files, batch_no, enc_label, enc_builder):
+    """Convert one batch, print its summary. Returns (problems, cancelled)."""
+    w = min(T.width(), 78)
+    T.print()
+    T.print(T.fit(f"{T.sym('─', '-') * 2} Batch {batch_no} {T.sym('·', '-')} {len(files)} file(s) "
+                  f"{T.sym('·', '-')} keys pressed or files dropped now are ignored ", w).ljust(w, T.sym('─', '-')),
+            "gray")
+    results, cancelled = [], False
+    t0 = time.time()
+    for i, f in enumerate(files, 1):
+        try:
+            results.append(convert(f, i, len(files), enc_label, enc_builder))
+        except Cancelled:
+            r = Result(f)
+            r.status, r.msg = "cancel", "cancelled by user"
+            results.append(r)
+            cancelled = True
+            break
+        except KeyboardInterrupt:
+            part = os.path.splitext(f)[0] + ".HEVC.part.mp4"
+            if os.path.exists(part):
+                os.remove(part)
+            if T.live_lines:
+                T.end_live([(f"   {T.sym('✘', 'X')} Cancelled", "red")])
+            r = Result(f)
+            r.status, r.msg = "cancel", "cancelled by user"
+            results.append(r)
+            cancelled = True
+            break
+        except Exception as e:  # never lose the summary because of one file
+            r = Result(f)
+            r.status, r.msg = "fail", f"{type(e).__name__}: {e}"
+            results.append(r)
+            T.end_live([(f"   {T.sym('✘', 'X')} {r.msg}", "red")])
+    return report(results, time.time() - t0, cancelled, batch_no), cancelled
 
 
 def main():
@@ -562,53 +634,43 @@ def main():
     pause = "--pause" in args
     unknown = [a for a in args if a.startswith("--") and a not in ("--fast", "--pause")]
     paths = [a for a in args if not a.startswith("--")]
-    try:
-        if unknown:
-            T.print(f"Unknown option(s): {' '.join(unknown)}", "red")
-            T.print(__doc__)
-            return 2
-        if not FFMPEG or not FFPROBE:
-            T.print("ffmpeg/ffprobe not found. Run the install-dependencies script for your OS (see README).",
-                    "red")
-            return 2
-        files = collect(paths)
-        if not files:
-            T.print("No video files given. Drag videos or a folder onto the launcher.", "red")
-            T.print(__doc__)
-            return 1
-        enc_label, enc_builder = pick_encoder(fast)
-        header(enc_label, len(files))
-        results, cancelled = [], False
-        t0 = time.time()
-        for i, f in enumerate(files, 1):
+    interactive = bool(sys.stdin) and sys.stdin.isatty() and (pause or not paths)
+    if unknown:
+        T.print(f"Unknown option(s): {' '.join(unknown)}", "red")
+        T.print(__doc__)
+        return 2
+    if not FFMPEG or not FFPROBE:
+        T.print("ffmpeg/ffprobe not found. Run the install-dependencies script for your OS (see README).", "red")
+        if interactive:
             try:
-                results.append(convert(f, i, len(files), enc_label, enc_builder))
-            except Cancelled:
-                r = Result(f)
-                r.status, r.msg = "cancel", "cancelled by user"
-                results.append(r)
-                cancelled = True
+                input("Press Enter to close...")
+            except (EOFError, KeyboardInterrupt):
+                pass
+        return 2
+    enc_label, enc_builder = pick_encoder(fast)
+    header(enc_label)
+
+    files = collect(paths) if paths else []
+    if paths and not files:
+        T.print("No video files found in what was given.", "red")
+    if not files and not interactive:
+        T.print(__doc__)
+        return 1
+    worst, batch_no = 0, 0
+    while True:
+        if not files:
+            if not interactive:
                 break
-            except KeyboardInterrupt:
-                part = os.path.splitext(f)[0] + ".HEVC.part.mp4"
-                if os.path.exists(part):
-                    os.remove(part)
-                T.end_live([(f"   {T.sym('✘', 'X')} Cancelled", "red")]) if T.live_lines else None
-                r = Result(f)
-                r.status, r.msg = "cancel", "cancelled by user"
-                results.append(r)
-                cancelled = True
+            files = ask_for_files()
+            if files is None:
                 break
-            except Exception as e:  # never lose the report because of one file
-                r = Result(f)
-                r.status, r.msg = "fail", f"{type(e).__name__}: {e}"
-                results.append(r)
-                T.end_live([(f"   {T.sym('✘', 'X')} {r.msg}", "red")])
-        bad = report(results, time.time() - t0, cancelled)
-        return 130 if cancelled else (1 if bad else 0)
-    finally:
-        if pause:
-            wait_key()
+        batch_no += 1
+        bad, cancelled = run_batch(files, batch_no, enc_label, enc_builder)
+        worst = max(worst, 130 if cancelled else (1 if bad else 0))
+        files = []
+        if not interactive:
+            break
+    return worst
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Creates two drag-and-drop apps next to this script:
 #   "HEVC-CPU-slower-but-HQ.app" and "HEVC-GPU-faster-but-LQ.app".
-# Drop videos or folders onto them (or keep them in the Dock); progress opens in Terminal.
+# Drop videos or folders onto them, or open one and drop videos on its Terminal window.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/.." && pwd)"
 for m in CPU-slower-but-HQ GPU-faster-but-LQ; do
@@ -18,7 +18,10 @@ on open theItems
   end tell
 end open
 on run
-  display dialog \"Drag videos or folders onto this icon.\" buttons {\"OK\"}
+  tell application \"Terminal\"
+    activate
+    do script \"export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; python3 \" & quoted form of \"$ROOT/pixel_hevc.py\" & \"$flag --pause\"
+  end tell
 end run"
 done
 echo "Created droplets in $HERE"
