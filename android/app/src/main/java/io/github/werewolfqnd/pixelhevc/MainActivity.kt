@@ -57,6 +57,11 @@ class MainActivity : Activity() {
         val t0 = System.currentTimeMillis()
         fun done(ok: Boolean, msg: String) {
             val s = (System.currentTimeMillis() - t0) / 1000.0
+            if (ok) try {
+                val t = Mp4Meta.creationTime(input)
+                if (t != null) log.i("capture time copied into ${Mp4Meta.setCreationTime(out, t)} boxes")
+                log.i("output location: ${Mp4Meta.location(out)}")
+            } catch (e: Exception) { log.i("metadata patch failed: $e") }
             log.i("${if (ok) "=== DONE" else "=== FAILED"} $msg in ${"%.1f".format(s)} s -> ${out.name} ${out.length() / 1_000_000} MB")
         }
         when (pipe) {

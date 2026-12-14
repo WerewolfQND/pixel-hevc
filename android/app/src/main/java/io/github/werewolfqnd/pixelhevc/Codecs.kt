@@ -65,7 +65,7 @@ class SourceInfo(
             val af = if (at >= 0) ex.getTrackFormat(at) else null
             ex.release()
             val mmr = MediaMetadataRetriever().apply { setDataSource(f.path) }
-            val loc = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
+            val loc = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) ?: Mp4Meta.location(f)
             val bitrateTotal = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
             val date = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
             mmr.release()
