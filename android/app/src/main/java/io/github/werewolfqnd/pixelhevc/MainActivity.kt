@@ -186,7 +186,7 @@ class MainActivity : Activity() {
                 Jobs.St.RUNNING -> "${(j.progress * 100).toInt()}% · ${j.fps.toInt()} fps" +
                     if (j.fps > 0 && j.progress > 0.01) " · ${Fmt.hms(eta(j))} left" else ""
                 Jobs.St.DONE -> "✓ ${Fmt.size(j.src.sizeBytes)} → ${Fmt.size(j.result!!.outBytes)} · ${j.src.outName}"
-                Jobs.St.CHECK -> "⚠ saved as .HEVC.CHECK.mp4: ${j.result?.msg}"
+                Jobs.St.CHECK -> "⚠ saved as ${j.src.checkName}: ${j.result?.msg}"
                 Jobs.St.FAILED -> "✗ ${j.result?.msg}"
                 Jobs.St.CANCELLED -> "cancelled"
                 Jobs.St.SKIPPED -> "skipped: ${j.src.error ?: "not AV1"}"

@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.werewolfqnd.pixelhevc"
         minSdk = 33
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     // Fixed key from GitHub secrets (see .github/workflows/android.yml), so updates install over
     // the previous version. Without it (local builds) the default debug key is used.

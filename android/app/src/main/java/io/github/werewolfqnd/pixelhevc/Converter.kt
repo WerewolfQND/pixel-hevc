@@ -76,7 +76,7 @@ class Converter(
 
             val values = ContentValues()
             if (problems.isNotEmpty()) {
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "${src.baseName}.HEVC.CHECK.mp4")
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, src.checkName)
                 r.status = Jobs.St.CHECK
                 r.msg = problems.joinToString("; ")
             } else {
@@ -85,6 +85,14 @@ class Converter(
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             ctx.contentResolver.update(uri, values, null, null)
             ctx.contentResolver.openFileDescriptor(uri, "r")?.use { r.outBytes = it.statSize }
+            // file date = recording time (apps that read the file date, e.g. after copying to a PC)
+            src.capture1904?.let { t ->
+                try {
+                    ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) java.io.File(c.getString(0)).setLastModified((t - Mp4Meta.EPOCH_1904) * 1000L)
+                    }
+                } catch (e: Exception) { Log.w(TAG, "file date not set: $e") }
+            }
             return r
         } catch (e: CancelledException) {
             outUri?.let { ctx.contentResolver.delete(it, null, null) }

@@ -48,7 +48,7 @@ object Jobs {
         val secs = (System.currentTimeMillis() - batchStartMs) / 1000.0
         val sb = StringBuilder()
         sb.append("Converted ${by[St.DONE]?.size ?: 0} of ${list.size}")
-        by[St.CHECK]?.let { sb.append(" · ${it.size} need a look (saved as .HEVC.CHECK.mp4)") }
+        by[St.CHECK]?.let { sb.append(" · ${it.size} need a look (saved as HEVC_….CHECK.mp4)") }
         by[St.FAILED]?.let { sb.append(" · ${it.size} failed") }
         by[St.SKIPPED]?.let { sb.append(" · ${it.size} skipped (not AV1)") }
         by[St.CANCELLED]?.let { sb.append(" · ${it.size} cancelled") }

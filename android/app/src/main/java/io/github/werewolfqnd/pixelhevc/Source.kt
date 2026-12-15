@@ -36,7 +36,9 @@ class Source(val uri: Uri) {
 
     val isAv1 get() = codecMime == MediaFormat.MIMETYPE_VIDEO_AV1
     val baseName get() = name.substringBeforeLast('.')
-    val outName get() = "$baseName.HEVC.mp4"
+    /** HEVC_<name>.mp4: Google Photos shows it as its own item, not stacked with the PXL_ original. */
+    val outName get() = "HEVC_$baseName.mp4"
+    val checkName get() = "HEVC_$baseName.CHECK.mp4"
     val videoBitrate: Long get() = if (durationUs > 0) videoBytes * 8_000_000L / durationUs else 0L
 
     /** Output size: the encoder lands within ±1.5 % of the requested bitrate (measured on 84 encodes). */
