@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 — 2026-12-15
+- **Android app** for Pixel phones (Android 13+): pick videos or share them from Google Photos, choose a quality preset (Smaller 1.5× / Balanced 2× / High 3× / Max 4×) with the predicted size and quality shown before converting, and convert in the background on the phone's hardware encoder. No green line, recording time, GPS and Pixel metadata kept, output `HEVC_<name>.mp4` next to the original.
+- New icon.
+
 ## 1.2.1 — 2026-12-15
 - Google Photos showed converted videos at the wrong time (the file's download date). The output now carries the recording time in every place a photo app may look: the video's creation date (as before), an Apple-style creation date with the local UTC offset, and the file's *Date modified* and *Date created* (Windows and macOS).
 - New output name: `HEVC_<name>.mp4` instead of `<name>.HEVC.mp4`. With the original `PXL_…` name, Google Photos stacked the copy with the original as another Night Sight / Video Boost version. Videos converted under the old name are still recognised and skipped.

@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.werewolfqnd.pixelhevc"
         minSdk = 33
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "1.3.0"
     }
     // Fixed key from GitHub secrets (see .github/workflows/android.yml), so updates install over
     // the previous version. Without it (local builds) the default debug key is used.
@@ -27,6 +27,7 @@ android {
     }
     buildTypes {
         getByName("debug") { if (ks != null) signingConfig = signingConfigs.getByName("fixed") }
+        getByName("release") { if (ks != null) signingConfig = signingConfigs.getByName("fixed") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

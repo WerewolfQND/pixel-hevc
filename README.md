@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="160" alt="pixel-hevc icon"></p>
+
 # pixel-hevc
 
 **Convert Google Pixel *Video Boost* / *Night Sight Video* clips (AV1, 10-bit HDR HLG) to HEVC — in one or two clicks, for a whole batch or folder, without visible quality loss and without losing HDR, GPS or dates.**
@@ -62,7 +64,27 @@ Every archive includes a dependency installer (step 1 below). It installs or upd
 | macOS | `bash macos/install-dependencies.sh` | Homebrew. If it is missing, the script shows the official install command and asks first. |
 | Linux | `bash linux/install-dependencies.sh` | apt / dnf / pacman / zypper. On Fedora it offers to enable RPM Fusion for the full FFmpeg. |
 
-## Install & use
+## Android app (Pixel phones)
+
+The same conversion on the phone itself, for Pixels with Android 13 or newer (tested on a Pixel 9 Pro XL).
+
+- Download `pixel-hevc-<version>-android.apk` from **[Releases](https://github.com/WerewolfQND/pixel-hevc/releases/latest)** and open it on the phone; allow installing apps from your browser or file manager when Android asks.
+- Pick videos with **Choose videos**, or in Google Photos open a video → **Share** → **Pixel HEVC**.
+- Choose a preset. Each one shows the expected size and quality before converting:
+
+  | Preset | Bitrate vs original | Typical quality (VMAF) |
+  |---|---|---|
+  | Smaller | 1.5× | 97.3 (95.2–99.7) |
+  | Balanced | 2× | 98.1 (96.1–99.9) |
+  | High | 3× | 98.9 (97.1–100) |
+  | Max | 4× | 99.2 (97.5–100) |
+
+  Measured on 14 Pixel videos ([android/research](android/research/README.md)). Night scenes land at the low end.
+- Conversion runs in the background on the phone's hardware encoder (about 50 fps for 4K), with progress in a notification. The output `HEVC_<name>.mp4` goes next to the original, with the recording time, GPS and Pixel metadata copied, and its edges are checked against the original. If a check fails, the file is saved as `HEVC_<name>.CHECK.mp4`.
+- It uses the decoder → encoder path directly, without the GPU step that puts the green line on Google Photos' own exports.
+- On first start Android asks for access to photos and videos. That permission is needed to read the location in the videos; choose **Allow all**.
+
+## Install & use (Windows, macOS, Linux)
 
 Download the archive for your OS from **[Releases](https://github.com/WerewolfQND/pixel-hevc/releases/latest)** — `pixel-hevc-<version>-windows.zip`, `-macos.zip` or `-linux.zip` — and unpack it anywhere. Keep the folder structure: the launchers look for `pixel_hevc.py` one level up.
 
@@ -99,7 +121,7 @@ python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 
 ```
 ╔════════════════════════════════════════════════════════════════════════════╗
-║ pixel-hevc 1.2.1  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
+║ pixel-hevc 1.3.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
 ║ Mode: GPU · AMD AMF (hevc_amf), constant quality 10-bit                    ║
 ║ Output: HEVC_<name>.mp4 next to each source · originals are never changed  ║
 ╚════════════════════════════════════════════════════════════════════════════╝
@@ -156,6 +178,7 @@ Edit the constants at the top of `pixel_hevc.py`:
 python3 tools/build_release.py v<version>
 gh release upload v<version> dist/*.zip --clobber
 ```
+The Android APK is built and signed by the `android-apk` GitHub Actions workflow (key in the repository secrets); attach it as `pixel-hevc-<version>-android.apk`.
 Builds `dist/pixel-hevc-<version>-{windows,macos,linux}.zip` from the given tag: common files plus the platform folder, CRLF for `.bat`, exec bit for `.sh`.
 
 ## License
