@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1 — 2026-12-15
+- Android: quality is now one slider with six steps (1×, 1.5×, 2×, 2.5×, 3×, 4×). Above it the step's name, predicted size and ratio, with an (i) that explains the terms; below it the typical VMAF and its measured range. Balanced (2×) is marked Recommended and selected for every new pick.
+- Android: the video info shows the full resolution and the frame rate as separate labels, in one row.
+- Android: after picking videos the page scrolls to the video list.
+- Android: the banner is drawn transparent on the background, in light and dark mode.
+- The desktop tool is unchanged since 1.4.0.
+
 ## 1.4.0 — 2026-12-15
 - **Android app redesigned:** colours from the phone's Material You palette (light and dark), the pixel-art banner, video cards with thumbnail, codec / HDR / resolution / frame-rate labels, length, size and bitrate; the presets as cards with predicted size and the measured VMAF range; size and time estimate before converting; a progress card (%, fps, speed vs real time, time left); a result card with sizes, time, folder and a play button for each copy.
 - The video info now shows the frame rate, on desktop and Android (Android shows the measured average, e.g. 29.99 fps).

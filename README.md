@@ -121,7 +121,7 @@ python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 
 ```
 ╔════════════════════════════════════════════════════════════════════════════╗
-║ pixel-hevc 1.4.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
+║ pixel-hevc 1.4.1  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
 ║ Mode: GPU · AMD AMF (hevc_amf), constant quality 10-bit                    ║
 ║ Output: HEVC_<name>.mp4 next to each source · originals are never changed  ║
 ╚════════════════════════════════════════════════════════════════════════════╝
