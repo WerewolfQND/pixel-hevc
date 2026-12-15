@@ -156,6 +156,7 @@ class MainActivity : Activity() {
         root.addView(header())
         // a new screen starts at the top; a refresh of the same screen keeps its place
         val newScreen = screen != shown
+        if (screen != "picked") root.minimumHeight = 0
         shown = screen
         if (!newScreen) scroll.post { scroll.scrollTo(0, y) }
         else if (screen != "picked") scroll.post { scroll.scrollTo(0, 0) }
@@ -210,6 +211,8 @@ class MainActivity : Activity() {
             heading.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     v.removeOnLayoutChangeListener(this)
+                    // short lists: leave room below so the heading can still reach the top of the screen
+                    root.minimumHeight = scroll.height - scroll.paddingTop + t
                     v.post { scroll.smoothScrollTo(0, t) }
                 }
             })
