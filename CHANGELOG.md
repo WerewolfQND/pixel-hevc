@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0 — 2026-12-15
+- **Android app redesigned:** colours from the phone's Material You palette (light and dark), the pixel-art banner, video cards with thumbnail, codec / HDR / resolution / frame-rate labels, length, size and bitrate; the presets as cards with predicted size and the measured VMAF range; size and time estimate before converting; a progress card (%, fps, speed vs real time, time left); a result card with sizes, time, folder and a play button for each copy.
+- The video info now shows the frame rate, on desktop and Android (Android shows the measured average, e.g. 29.99 fps).
+- New README header.
+
 ## 1.3.0 — 2026-12-15
 - **Android app** for Pixel phones (Android 13+): pick videos or share them from Google Photos, choose a quality preset (Smaller 1.5× / Balanced 2× / High 3× / Max 4×) with the predicted size and quality shown before converting, and convert in the background on the phone's hardware encoder. No green line, recording time, GPS and Pixel metadata kept, output `HEVC_<name>.mp4` next to the original.
 - New icon.
