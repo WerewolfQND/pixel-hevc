@@ -49,9 +49,10 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(root); setBackgroundColor(C.bg) }
         // Android 15 draws apps edge to edge: keep the content clear of the status and navigation bars
-        scroll.setOnApplyWindowInsetsListener { _, insets ->
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
             val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            root.setPadding(dp(16) + b.left, dp(8) + b.top, dp(16) + b.right, dp(24) + b.bottom)
+            v.setPadding(0, b.top, 0, 0)          // content scrolls under nothing: clipped below the status bar
+            root.setPadding(dp(16) + b.left, dp(8), dp(16) + b.right, dp(24) + b.bottom)
             insets
         }
         window.statusBarColor = Color.TRANSPARENT
@@ -176,7 +177,7 @@ class MainActivity : Activity() {
         root.addView(card {
             pad(it, 16)
             it.addView(feature("▦", "No green line", "Decodes and encodes on the phone's own hardware, without the GPU step that puts a stripe on Google Photos' export."))
-            it.addView(feature("☀", "HDR stays HDR", "HEVC 10-bit HLG, every frame and the original timing. Audio is copied untouched."))
+            it.addView(feature("◐", "HDR stays HDR", "HEVC 10-bit HLG, every frame and the original timing. Audio is copied untouched."))
             it.addView(feature("⌖", "Date, place, camera info", "Recording time, GPS and Pixel metadata are copied. Saved as HEVC_<name>.mp4 next to the original."))
             it.addView(feature("⏱", "Fast", "About 50 frames per second for 4K: a 1-minute video takes a bit over a minute."))
         })
@@ -214,7 +215,7 @@ class MainActivity : Activity() {
 
         // summary of the choice
         val out = av1.sumOf { it.predictedBytes(preset.mult) }
-        val secs = av1.sumOf { it.durationUs / 1e6 * it.frameRate } / 50.0
+        val secs = av1.sumOf { it.durationUs / 1e6 * it.fps } / 50.0
         root.addView(card {
             pad(it, 16)
             it.addView(statsRow(listOf(
@@ -247,7 +248,7 @@ class MainActivity : Activity() {
                     addView(text("${(cur.progress * 100).toInt()}%", 30f, C.accent, bold = true))
                 })
                 it.addView(bar(cur.progress, 10).also { v -> top(v, 14) })
-                val speed = if (cur.src.frameRate > 0) cur.fps / cur.src.frameRate else 0.0
+                val speed = if (cur.src.fps > 0) cur.fps / cur.src.fps else 0.0
                 it.addView(statsRow(listOf(
                     "Speed" to if (cur.fps > 0) "${cur.fps.toInt()} fps" else "…",
                     "Realtime" to if (speed > 0) "%.1f×".format(speed) else "…",
@@ -488,7 +489,7 @@ class MainActivity : Activity() {
             short >= 1080 -> "1080p"
             short >= 720 -> "720p"
             else -> "${s.width}×${s.height}"
-        } + " · ${s.frameRate} fps"
+        } + " · ${s.fpsLabel}"
     }
 
     private fun duration(sec: Double): String {
@@ -501,7 +502,7 @@ class MainActivity : Activity() {
     }
 
     private fun eta(j: Jobs.Job): Double {
-        val framesLeft = (1 - j.progress) * j.src.durationUs / 1e6 * j.src.frameRate
+        val framesLeft = (1 - j.progress) * j.src.durationUs / 1e6 * j.src.fps
         return framesLeft / j.fps
     }
 

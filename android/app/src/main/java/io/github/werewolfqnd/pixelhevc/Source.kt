@@ -24,6 +24,11 @@ class Source(val uri: Uri) {
     var width = 0; var height = 0; var rotation = 0
     var durationUs = 0L
     var frameRate = 30
+    var frames = 0
+    /** Average frame rate (frames / duration); Pixel videos are variable-rate, e.g. 29.99. */
+    var avgFps = 0.0
+    val fps get() = if (avgFps > 0) avgFps else frameRate.toDouble()
+    val fpsLabel get() = "%.2f".format(java.util.Locale.ROOT, fps).trimEnd('0').trimEnd('.') + " fps"
     var videoTrack = -1; var audioTrack = -1
     var videoFormat: MediaFormat? = null
     var audioFormat: MediaFormat? = null
@@ -135,18 +140,20 @@ class Source(val uri: Uri) {
                 s.frameRate = vf.getNumber(MediaFormat.KEY_FRAME_RATE)?.toInt()?.takeIf { it > 0 } ?: 30
                 s.transfer = vf.getNumber(MediaFormat.KEY_COLOR_TRANSFER)?.toInt() ?: 0
                 if (s.metaTrack >= 0) s.metaFormat = ex.getTrackFormat(s.metaTrack)
-                if (s.audioTrack >= 0) {
-                    s.audioFormat = ex.getTrackFormat(s.audioTrack)
-                    // exact audio size: sum of its samples (small and fast)
-                    ex.selectTrack(s.audioTrack)
-                    val buf = ByteBuffer.allocate(1 shl 20)
-                    while (true) {
-                        val n = ex.readSampleData(buf, 0)
-                        if (n < 0) break
-                        s.audioBytes += n
-                        ex.advance()
-                    }
+                if (s.audioTrack >= 0) s.audioFormat = ex.getTrackFormat(s.audioTrack)
+                // one pass over the sample table (no data read): exact audio size and the video frame count
+                ex.selectTrack(s.videoTrack)
+                if (s.audioTrack >= 0) ex.selectTrack(s.audioTrack)
+                var frames = 0
+                while (true) {
+                    val t = ex.sampleTrackIndex
+                    if (t < 0) break
+                    if (t == s.audioTrack) s.audioBytes += ex.sampleSize.coerceAtLeast(0)
+                    else if (t == s.videoTrack) frames++
+                    ex.advance()
                 }
+                s.frames = frames
+                if (frames > 0 && s.durationUs > 0) s.avgFps = frames * 1e6 / s.durationUs
                 ex.release()
                 if (s.sizeBytes <= 0) ctx.contentResolver.openFileDescriptor(uri, "r")?.use { s.sizeBytes = it.statSize }
                 s.videoBytes = (s.sizeBytes - s.audioBytes).coerceAtLeast(0)
@@ -163,13 +170,14 @@ class Source(val uri: Uri) {
         }
 
         private fun thumbnail(ctx: Context, s: Source): android.graphics.Bitmap? {
-            try { return ctx.contentResolver.loadThumbnail(s.uri, android.util.Size(360, 360), null) } catch (_: Exception) { }
-            return try {
+            try {
                 val r = android.media.MediaMetadataRetriever()
                 r.setDataSource(ctx, s.readUri)
-                val b = r.getScaledFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 360, 360)
-                r.release(); b
-            } catch (_: Exception) { null }
+                val b = r.getScaledFrameAtTime(s.durationUs / 3, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 360, 360)
+                r.release()
+                if (b != null) return b
+            } catch (_: Exception) { }
+            return try { ctx.contentResolver.loadThumbnail(s.uri, android.util.Size(360, 360), null) } catch (_: Exception) { null }
         }
     }
 }

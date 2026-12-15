@@ -127,11 +127,11 @@ python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 ╚════════════════════════════════════════════════════════════════════════════╝
 
 [1/3] PXL_20260101_120000000.NS-02.MAIN.mp4
-   AV1 10-bit HLG · 2160x3840 · 00:00:27  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
+   AV1 10-bit HLG · 2160x3840 · 29.99 fps · 00:00:27  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
    ✔ Done in 00:00:14 · 61.0 fps · 45.2 MB → 87.3 MB (1.93×) · checks OK
    Video 1 of 3  ████████████████████████████████████████  100%
 [2/3] PXL_20260101_120500000.NS-02.MAIN.mp4
-   AV1 10-bit HLG · 2160x3840 · 00:01:12  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
+   AV1 10-bit HLG · 2160x3840 · 29.99 fps · 00:01:12  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
    frame 1240/2160 · 58.5 fps · speed 1.95x · elapsed 00:00:21 · ETA 00:00:16
    Video 2 of 3  ███████████████████████░░░░░░░░░░░░░░░░░  57.4%
 ```

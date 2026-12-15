@@ -253,7 +253,14 @@ def describe(v, info):
     if rotation(v) in (90, 270):
         w, h = h, w
     dur = float(info.get("format", {}).get("duration") or v.get("duration") or 0)
-    return f"{(v.get('codec_name') or '?').upper()} {bits} {trc} {T.sym('·', '|')} {w}x{h} " \
+    fps = ""
+    try:
+        n, d = (v.get("avg_frame_rate") or "0/0").split("/")
+        if float(d) > 0 and float(n) > 0:
+            fps = f" {T.sym('·', '|')} " + f"{float(n) / float(d):.2f}".rstrip("0").rstrip(".") + " fps"
+    except ValueError:
+        pass
+    return f"{(v.get('codec_name') or '?').upper()} {bits} {trc} {T.sym('·', '|')} {w}x{h}{fps} " \
            f"{T.sym('·', '|')} {hms(dur)}"
 
 
