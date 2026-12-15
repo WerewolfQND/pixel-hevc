@@ -281,7 +281,7 @@ class MainActivity : Activity() {
                     it.addView(statsRow(listOf(
                         "Before" to Fmt.size(inBytes),
                         "After" to Fmt.size(outBytes),
-                        "Time" to duration((System.currentTimeMillis() - Jobs.batchStartMs) / 1000.0),
+                        "Time" to duration(done.sumOf { j -> j.result?.secs ?: 0.0 }),
                     )).also { v -> top(v, 16) })
                     val folders = done.mapNotNull { j -> j.result?.folder }.distinct().joinToString(", ")
                     it.addView(text("Saved to $folders", 13f, C.fg2).apply { gravity = Gravity.CENTER; top(this, 12) })
