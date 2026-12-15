@@ -12,7 +12,7 @@ Pixel's processed Video Boost / Night Sight Video files are AV1 10-bit HLG. Many
 - creation date, GPS location (`©xyz`, the same atom Pixel writes) and Google/Android tags (via exiftool)
 - `hvc1` tag (needed by Apple Photos / QuickTime / iOS)
 
-The original files are never modified or overwritten. Output goes next to the source as `<name>.HEVC.mp4`.
+The original files are never modified or overwritten. Output goes next to the source as `HEVC_<name>.mp4`.
 
 ## Why this tool
 
@@ -91,7 +91,7 @@ python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 ```
 - `--fast` — GPU mode.
 - `--pause` — after each batch, ask for the next one instead of exiting (the launchers use it). Without files, the script always asks.
-- **Only AV1 videos are accepted.** Anything else (H.264, HEVC, broken files) is listed as *rejected* and left untouched. Videos that already have a `.HEVC.mp4` next to them are skipped.
+- **Only AV1 videos are accepted.** Anything else (H.264, HEVC, broken files) is listed as *rejected* and left untouched. Videos that already have a `HEVC_<name>.mp4` (or the older `<name>.HEVC.mp4`) next to them are skipped.
 - Folders are scanned non-recursively for `.mp4 .mov .mkv .m4v .webm`.
 - Exit code: `0` all good, `1` something needs attention, `2` setup problem, `130` cancelled.
 
@@ -99,16 +99,16 @@ python3 pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 
 ```
 ╔════════════════════════════════════════════════════════════════════════════╗
-║ pixel-hevc 1.2.0  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
+║ pixel-hevc 1.2.1  ·  Pixel AV1 HDR → HEVC 10-bit, no visible loss          ║
 ║ Mode: GPU · AMD AMF (hevc_amf), constant quality 10-bit                    ║
-║ Output: <name>.HEVC.mp4 next to each source · originals are never changed  ║
+║ Output: HEVC_<name>.mp4 next to each source · originals are never changed  ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
-[1/3] PXL_20261127_202825935.NS-02.MAIN.mp4
+[1/3] PXL_20260101_120000000.NS-02.MAIN.mp4
    AV1 10-bit HLG · 2160x3840 · 00:00:27  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
    ✔ Done in 00:00:14 · 61.0 fps · 45.2 MB → 87.3 MB (1.93×) · checks OK
    Video 1 of 3  ████████████████████████████████████████  100%
-[2/3] PXL_20261128_191203114.NS-02.MAIN.mp4
+[2/3] PXL_20260101_120500000.NS-02.MAIN.mp4
    AV1 10-bit HLG · 2160x3840 · 00:01:12  →  GPU · AMD AMF (hevc_amf), constant quality 10-bit
    frame 1240/2160 · 58.5 fps · speed 1.95x · elapsed 00:00:21 · ETA 00:00:16
    Video 2 of 3  ███████████████████████░░░░░░░░░░░░░░░░░  57.4%
@@ -130,7 +130,17 @@ After every encode the script compares the output with the source:
 
 Before each video it also checks free disk space (about 3.5× the source size is needed for the output plus ExifTool's temporary copy).
 
-If anything differs, the file is kept as `<name>.HEVC.CHECK.mp4` and it is shown in red. Encoding goes to a temporary `.HEVC.part.mp4` first, so an interrupted run never leaves a half-written file under the final name.
+If anything differs, the file is kept as `HEVC_<name>.CHECK.mp4` and it is shown in red. Encoding goes to a temporary `HEVC_<name>.part.mp4` first, so an interrupted run never leaves a half-written file under the final name.
+
+## Dates and Google Photos
+The output carries the recording time everywhere a photo app may look:
+- the video's own creation date and GPS, copied from the source;
+- an Apple-style creation date with your local UTC offset (`com.apple.quicktime.creationdate`);
+- the file's *Date modified* and, on Windows and macOS, *Date created*.
+
+Google Photos uploads sometimes use the file date instead of the date inside the video; with the dates above the copy sorts next to the original either way.
+
+The `HEVC_` prefix keeps the copy a separate item in Google Photos: with the original `PXL_…` name it would be stacked with the original as another Night Sight / Video Boost version.
 
 ## What is *not* preserved
 - Google's **C2PA** content credentials. Any re-encode invalidates the signature by design.

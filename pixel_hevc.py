@@ -10,20 +10,21 @@ Usage:  pixel_hevc.py [--fast] [--pause] [<files or folders>...]
 Started without files in a terminal, it asks you to drop videos or folders on the window.
 
 Only AV1 videos are accepted; anything else is listed as rejected and left alone.
-Output: <name>.HEVC.mp4 next to the source. Sources are never modified or overwritten.
+Output: HEVC_<name>.mp4 next to the source. Sources are never modified or overwritten.
 Keeps: 10-bit, BT.2020 + HLG (or whatever the source is tagged with), orientation, VFR timestamps,
 all frames, audio bit-for-bit, creation date, GPS (exiftool copies the remaining tags).
 Needs ffmpeg + ffprobe in PATH (exiftool optional but recommended).
 """
 import json, os, shutil, subprocess, sys, threading, time
+from datetime import datetime
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 QUALITY_CRF = 16          # libx265 slow; see docs/MEASUREMENTS.md
 FAST_X265_CRF = 18        # fallback when no GPU encoder works
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".m4v", ".webm"}
-SUFFIX = ".HEVC.mp4"
-OUR_SUFFIXES = (".hevc.mp4", ".hevc.part.mp4", ".hevc.check.mp4")
+PREFIX = "HEVC_"           # HEVC_<original name>.mp4: a separate item in Google Photos, not stacked with the original
+OUR_SUFFIXES = (".hevc.mp4", ".hevc.part.mp4", ".hevc.check.mp4")   # names used up to 1.2.0
 SPACE_FACTOR = 3.5        # free space needed, as a multiple of the source size (output + exiftool copy)
 
 # GPU encoders: (ffmpeg name, label, args). Quality-targeted (constant QP / quality), 10-bit.
@@ -335,16 +336,40 @@ def encode(cmd, total_frames, duration, idx, total, name):
     return proc.returncode, "".join(err).strip(), avg_fps
 
 
+def out_names(src):
+    """HEVC_<name>.mp4, its temporary .part file and the .CHECK name used when a check fails."""
+    d, base = os.path.split(src)
+    stem = PREFIX + os.path.splitext(base)[0]
+    return (os.path.join(d, stem + ".mp4"), os.path.join(d, stem + ".part.mp4"),
+            os.path.join(d, stem + ".CHECK.mp4"))
+
+
+def capture_time(info, src):
+    """Recording time (UTC epoch seconds) from the source's creation_time; file time as a fallback."""
+    t = (info.get("format", {}).get("tags", {}) or {}).get("creation_time")
+    if t:
+        try:
+            from datetime import datetime, timezone
+            ts = datetime.strptime(t[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+            if ts > 86400 * 366:      # not the 1904/1970 "zero" date
+                return ts
+        except ValueError:
+            pass
+    return os.stat(src).st_mtime
+
+
 def convert(src, idx, total, enc_label, enc_builder):
     r = Result(src)
     name = os.path.basename(src)
-    root, _ = os.path.splitext(src)
-    dst, tmp, chk = root + SUFFIX, root + ".HEVC.part.mp4", root + ".HEVC.CHECK.mp4"
+    dst, tmp, chk = out_names(src)
+    shot = 0.0
+    old_dst = os.path.splitext(src)[0] + ".HEVC.mp4"   # 1.2.0 and earlier
     ok_s, bad_s, warn_s, skip_s = T.sym("✔", "OK"), T.sym("✘", "X"), T.sym("⚠", "!"), T.sym("–", "-")
     head = f"[{idx}/{total}] {name}"
 
     info = probe(src)
     v = vstream(info)
+    shot = capture_time(info, src) if info else 0.0
     if not v:
         r.status, r.msg = "reject", "not a readable video"
         T.print(T.fit(f"{head}  {bad_s} rejected: {r.msg}"), "red")
@@ -353,9 +378,10 @@ def convert(src, idx, total, enc_label, enc_builder):
         r.status, r.msg = "reject", f"not AV1 ({v.get('codec_name')})"
         T.print(T.fit(f"{head}  {bad_s} rejected: {r.msg}"), "red")
         return r
-    if os.path.exists(dst):
+    if os.path.exists(dst) or os.path.exists(old_dst):
         r.status, r.msg = "skip", "already converted"
-        T.print(T.fit(f"{head}  {skip_s} skipped: {os.path.basename(dst)} already exists"), "gray")
+        done = dst if os.path.exists(dst) else old_dst
+        T.print(T.fit(f"{head}  {skip_s} skipped: {os.path.basename(done)} already exists"), "gray")
         return r
     free = shutil.disk_usage(os.path.dirname(os.path.abspath(src))).free
     if free < r.in_size * SPACE_FACTOR:
@@ -407,7 +433,11 @@ def convert(src, idx, total, enc_label, enc_builder):
     meta_note = ""
     if EXIFTOOL:  # restore GPS (©xyz), Google/Android keys and dates exactly as in the source
         cmd = [EXIFTOOL, "-q", "-q", "-m", "-overwrite_original", "-tagsFromFile", src, "-all:all", "-unsafe"]
-        cmd += [f"--{t}" for t in EXIF_EXCLUDE] + [tmp]
+        cmd += [f"--{t}" for t in EXIF_EXCLUDE]
+        # Apple-style creation date with the local UTC offset: read by Google Photos and others
+        # that ignore the MP4 movie header date
+        local = datetime.fromtimestamp(shot).astimezone()
+        cmd += [f"-Keys:CreationDate={local.strftime('%Y:%m:%d %H:%M:%S%z')[:-2]}:{local.strftime('%z')[-2:]}", tmp]
         er = run(cmd)
         if er.returncode != 0:
             problems.append("metadata copy failed: " + (er.stderr.strip().splitlines() or ["exiftool error"])[-1])
@@ -427,13 +457,13 @@ def convert(src, idx, total, enc_label, enc_builder):
     bar_done = f"   Video {idx} of {total}  " + T.bar(1.0, max(10, min(40, T.width() - 24))) + "  100%"
     if problems:
         os.replace(tmp, chk)
-        copy_file_dates(src, chk)
+        set_file_dates(chk, shot)
         r.status, r.msg = "warn", "; ".join(problems)
         T.end_live([(f"   {warn_s} Check failed: {r.msg} {T.sym('→', '->')} kept as {os.path.basename(chk)}", "red"),
                     (bar_done, "red")])
         return r
     os.replace(tmp, dst)
-    copy_file_dates(src, dst)
+    set_file_dates(dst, shot)
     r.status = "ok"
     fps_txt = f" {T.sym('·', '|')} {r.fps:.1f} fps" if r.fps else ""
     T.end_live([(f"   {ok_s} Done in {hms(r.secs)}{fps_txt} {T.sym('·', '|')} {sizes} {T.sym('·', '|')} "
@@ -441,28 +471,27 @@ def convert(src, idx, total, enc_label, enc_builder):
     return r
 
 
-def copy_file_dates(src, dst):
-    """Give dst the same file dates as src: modified/accessed everywhere, and 'Date created'
-    on Windows and macOS (Linux has no settable creation date). Best effort."""
-    st = os.stat(src)
-    os.utime(dst, (st.st_atime, st.st_mtime))
+def set_file_dates(dst, ts):
+    """Set the file's modified and (Windows/macOS) created date to the recording time.
+    Google Photos falls back to the file date when it does not read the date inside the video,
+    and a re-encoded file would otherwise carry the download/conversion time."""
+    os.utime(dst, (ts, ts))
     try:
         if os.name == "nt":
             import ctypes
             from ctypes import wintypes
             k32 = ctypes.windll.kernel32
             k32.CreateFileW.restype = wintypes.HANDLE
-            # creation time: st_birthtime (Python 3.12+), st_ctime on older Pythons
-            born = getattr(st, "st_birthtime", st.st_ctime)
-            ft = int(born * 10_000_000) + 116444736000000000
+            ft = int(ts * 10_000_000) + 116444736000000000
             c = wintypes.FILETIME(ft & 0xFFFFFFFF, ft >> 32)
             h = k32.CreateFileW(dst, 0x100, 0x7, None, 3, 0x80, None)  # FILE_WRITE_ATTRIBUTES, OPEN_EXISTING
             if h and h != wintypes.HANDLE(-1).value:
                 k32.SetFileTime(h, ctypes.byref(c), None, None)
                 k32.CloseHandle(h)
         elif sys.platform == "darwin" and EXIFTOOL:
-            run([EXIFTOOL, "-q", "-q", "-m", "-overwrite_original", "-tagsFromFile", src,
-                 "-FileCreateDate<FileCreateDate", "-FileModifyDate<FileModifyDate", dst])
+            stamp = time.strftime("%Y:%m:%d %H:%M:%S", time.localtime(ts))
+            run([EXIFTOOL, "-q", "-q", "-m", "-overwrite_original", f"-FileCreateDate={stamp}", dst])
+            os.utime(dst, (ts, ts))
     except Exception:
         pass
 
@@ -481,7 +510,7 @@ def collect(paths):
         else:
             continue
         for f in items:
-            if f.lower().endswith(OUR_SUFFIXES):   # our own outputs and leftovers
+            if f.lower().endswith(OUR_SUFFIXES) or os.path.basename(f).upper().startswith(PREFIX):   # our own outputs
                 continue
             key = os.path.normcase(f)
             if key not in seen:
@@ -497,7 +526,7 @@ def header(enc_label):
     lines = [f"pixel-hevc {__version__}  {T.sym('·', '-')}  Pixel AV1 HDR {T.sym('→', '->')} HEVC 10-bit, "
              f"no visible loss",
              f"Mode: {enc_label}",
-             f"Output: <name>{SUFFIX} next to each source {T.sym('·', '-')} originals are never changed"]
+             f"Output: {PREFIX}<name>.mp4 next to each source {T.sym('·', '-')} originals are never changed"]
     T.print(tl + hz * (w - 2) + tr, "cyan")
     for ln in lines:
         ln = T.fit(ln, w - 4)
@@ -634,7 +663,7 @@ def run_batch(files, batch_no, enc_label, enc_builder):
             cancelled = True
             break
         except KeyboardInterrupt:
-            part = os.path.splitext(f)[0] + ".HEVC.part.mp4"
+            part = out_names(f)[1]
             if os.path.exists(part):
                 os.remove(part)
             if T.live_lines:
