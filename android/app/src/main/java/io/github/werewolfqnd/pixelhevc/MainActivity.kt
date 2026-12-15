@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var shown = ""
     private var scrollToList = false
+    private var scrollToHeading: View? = null
     private val refresh = { render() }
     private var banner: Bitmap? = null
 
@@ -156,7 +157,6 @@ class MainActivity : Activity() {
         root.addView(header())
         // a new screen starts at the top; a refresh of the same screen keeps its place
         val newScreen = screen != shown
-        if (screen != "picked") root.minimumHeight = 0
         shown = screen
         if (!newScreen) scroll.post { scroll.scrollTo(0, y) }
         else if (screen != "picked") scroll.post { scroll.scrollTo(0, 0) }
@@ -206,30 +206,13 @@ class MainActivity : Activity() {
         val heading = section(if (picked.size == 1) "1 video" else "${picked.size} videos")
         root.addView(heading)
         // a fresh pick opens with the video list at the top, the banner scrolled away
-        if (scrollToList) {
-            scrollToList = false
-            heading.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
-                    v.removeOnLayoutChangeListener(this)
-                    // short lists: leave room below so the heading can still reach the top of the screen
-                    val need = scroll.height - scroll.paddingTop + t
-                    if (root.height >= need) { v.post { scroll.smoothScrollTo(0, t) }; return }
-                    root.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                        override fun onLayoutChange(rv: View, l2: Int, t2: Int, r2: Int, b2: Int, ol2: Int, ot2: Int, or2: Int, ob2: Int) {
-                            rv.removeOnLayoutChangeListener(this)
-                            rv.post { scroll.smoothScrollTo(0, t) }
-                        }
-                    })
-                    root.minimumHeight = need
-                    root.requestLayout()
-                }
-            })
-        }
+        if (scrollToList) { scrollToList = false; scrollToHeading = heading }
         for (s in picked) root.addView(videoCard(s).also { top(it, 8) })
 
         if (av1.isEmpty()) {
             root.addView(text("Nothing to convert: only AV1 videos are supported.", 15f, C.fg).also { top(it, 16) })
             root.addView(pill("Choose other videos", primary = false) { pick() }.also { top(it, 16) })
+            scrollToHeading?.let { h -> scrollToHeading = null; scrollTo(h) }
             return
         }
         val inBytes = av1.sumOf { it.sizeBytes }
@@ -295,6 +278,24 @@ class MainActivity : Activity() {
         show()
         root.addView(pill(if (av1.size == 1) "Convert" else "Convert ${av1.size} videos", primary = true) { start() }.also { top(it, 14) })
         root.addView(pill("Choose other videos", primary = false) { pick() }.also { top(it, 8) })
+        scrollToHeading?.let { h -> scrollToHeading = null; scrollTo(h) }
+    }
+
+    /** Smooth-scrolls [h] to the top of the screen, adding room at the bottom when the page is too short for that. */
+    private fun scrollTo(h: View) {
+        val spacer = View(this)
+        root.addView(spacer, LinearLayout.LayoutParams(1, 0))
+        root.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (h.parent == null) { root.viewTreeObserver.removeOnGlobalLayoutListener(this); return }
+                val view = scroll.height - scroll.paddingTop
+                if (view <= 0) return
+                val extra = (h.top + view - (root.height - spacer.height)).coerceAtLeast(0)
+                if (spacer.layoutParams.height != extra) { spacer.layoutParams.height = extra; spacer.requestLayout(); return }
+                root.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                scroll.smoothScrollTo(0, h.top)
+            }
+        })
     }
 
     private fun renderJobs() {
