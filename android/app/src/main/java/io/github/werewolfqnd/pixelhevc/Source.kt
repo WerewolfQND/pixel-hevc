@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
 import java.nio.ByteBuffer
 
 /** One input video: what the app knows about it before converting. */
@@ -66,8 +67,15 @@ class Source(val uri: Uri) {
                         if (c.moveToFirst()) s.relativePath = c.getString(0)
                     }
                 } catch (_: Exception) { }
-                val ex = MediaExtractor()
+                var ex = MediaExtractor()
                 ex.setDataSource(ctx, uri, null)
+                if (ex.trackCount == 0) {
+                    ex.release()
+                    ex = MediaExtractor()
+                    ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { ex.setDataSource(it.fileDescriptor) }
+                }
+                Log.i("PixelHevc", "probe $uri: ${ex.trackCount} tracks " +
+                    (0 until ex.trackCount).joinToString { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME) ?: "?" })
                 for (i in 0 until ex.trackCount) {
                     val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
                     if (s.videoTrack < 0 && m.startsWith("video/")) s.videoTrack = i
