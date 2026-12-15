@@ -8,8 +8,10 @@ import android.os.Looper
  * VMAF ranges: 14 Pixel 9 Pro XL videos, 15 s each, phone encoder (android/research/).
  */
 enum class Preset(val label: String, val mult: Double, val vmafLow: Double, val vmafTypical: Double, val vmafHigh: Double) {
+    SMALLEST("Smallest", 1.0, 93.0, 95.5, 99.0),
     SMALLER("Smaller", 1.5, 95.2, 97.3, 99.7),
     BALANCED("Balanced", 2.0, 96.1, 98.1, 99.9),
+    BETTER("Better", 2.5, 96.7, 98.7, 99.9),
     HIGH("High", 3.0, 97.1, 98.9, 100.0),
     MAX("Max", 4.0, 97.5, 99.2, 100.0);
 

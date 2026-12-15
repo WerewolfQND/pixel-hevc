@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private var preset = Preset.BALANCED
 
     private lateinit var root: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var shown = ""
     private val refresh = { render() }
     private var banner: Bitmap? = null
 
@@ -47,7 +49,8 @@ class MainActivity : Activity() {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         banner = BitmapFactory.decodeResource(resources, R.drawable.banner, BitmapFactory.Options().apply { inScaled = false })
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(root); setBackgroundColor(C.bg) }
+        root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS   // no jump to a focused view on re-render
+        scroll = ScrollView(this).apply { addView(root); setBackgroundColor(C.bg) }
         // Android 15 draws apps edge to edge: keep the content clear of the status and navigation bars
         scroll.setOnApplyWindowInsetsListener { v, insets ->
             val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -90,6 +93,7 @@ class MainActivity : Activity() {
         if (Jobs.running) { Toast.makeText(this, "Wait for the current batch to finish", Toast.LENGTH_LONG).show(); return }
         Jobs.list.clear()
         picked = emptyList()
+        preset = Preset.BALANCED   // the recommended step is the default for every new pick
         probing = true
         render()
         thread {
@@ -140,8 +144,17 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ screens
 
     private fun render() {
+        val screen = when {
+            Jobs.list.isNotEmpty() -> if (Jobs.running) "jobs" else "done"
+            probing -> "probing"
+            picked.isNotEmpty() -> "picked"
+            else -> "empty"
+        }
+        val y = scroll.scrollY
         root.removeAllViews()
         root.addView(header())
+        // a new screen starts at the top; a refresh of the same screen keeps its place
+        if (screen != shown) { shown = screen; scroll.post { scroll.scrollTo(0, 0) } } else scroll.post { scroll.scrollTo(0, y) }
         when {
             Jobs.list.isNotEmpty() -> renderJobs()
             probing -> root.addView(card { pad(it, 20); it.gravity = Gravity.CENTER_HORIZONTAL
@@ -153,7 +166,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The pixel-art banner on a light rounded panel (readable in dark mode too). */
+    /** The transparent pixel-art banner. */
     private fun header(): View {
         val b = banner ?: return text("Pixel HEVC", 26f, C.fg, bold = true)
         val img = ImageView(this).apply {
@@ -162,9 +175,8 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         return FrameLayout(this).apply {
-            background = round(if (night) 0xFFF4F6F2.toInt() else C.surface, 28f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
+            setPadding(dp(4), dp(6), dp(4), dp(2))
+            addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160)))
         }
     }
 
@@ -196,34 +208,65 @@ class MainActivity : Activity() {
         }
         val inBytes = av1.sumOf { it.sizeBytes }
         root.addView(section("Quality"))
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val presets = Preset.values()
-        for (row in presets.toList().chunked(2)) {
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.forEachIndexed { i, p ->
-                val v = presetCard(p, av1.sumOf { it.predictedBytes(p.mult) }, inBytes)
-                line.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i == 0) marginEnd = dp(5) else marginStart = dp(5)
-                })
-            }
-            grid.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        }
-        root.addView(grid)
-        root.addView(text("VMAF compares the copy with the original: 100 = identical, 95+ hard to tell apart, 98+ practically identical. " +
-            "The bar shows the range measured on 14 Pixel videos; dark, noisy night scenes land at the low end. Size is exact to about ±2 %.",
-            12f, C.fg2).also { top(it, 10) })
-
-        // summary of the choice
-        val out = av1.sumOf { it.predictedBytes(preset.mult) }
+        val name = text("", 20f, C.fg, bold = true)
+        val rec = chip("Recommended", C.accent)
+        val ratio = text("", 13f, C.fg2)
+        val vmafLine = text("", 14f, C.fg, bold = true)
+        val vmafRange = text("", 12f, C.fg2)
+        val range = RangeBar(this)
+        val info = text(INFO, 13f, C.fg2).apply { visibility = View.GONE; background = round(C.accentSoft, 16f); pad(this, 12) }
+        val outV = text("", 17f, C.fg, bold = true)
+        val timeV = text("", 17f, C.fg, bold = true)
         val secs = av1.sumOf { it.durationUs / 1e6 * it.fps } / 50.0
+        fun show() {
+            val out = av1.sumOf { it.predictedBytes(preset.mult) }
+            name.text = "${preset.label} ≈ ${Fmt.size(out)}"
+            rec.visibility = if (preset == Preset.BALANCED) View.VISIBLE else View.GONE
+            ratio.text = "%.1f× the original · %s the original video bitrate".format(out.toDouble() / inBytes, preset.multLabel)
+            vmafLine.text = "VMAF ${fmt(preset.vmafTypical)} typical"
+            vmafRange.text = "Range ${fmt(preset.vmafLow)}–${fmt(preset.vmafHigh)} on 14 Pixel videos"
+            range.set(preset)
+            outV.text = "≈ ${Fmt.size(out)}"
+            timeV.text = "≈ ${duration(secs)}"
+        }
         root.addView(card {
             pad(it, 16)
-            it.addView(statsRow(listOf(
-                "Original" to Fmt.size(inBytes),
-                "HEVC copy" to "≈ ${Fmt.size(out)}",
-                "Time" to "≈ ${duration(secs)}",
-            )))
+            it.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(name)
+                addView(rec.also { r -> (r.layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) })
+                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(text("i", 15f, C.accent, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = ripple(round(Color.TRANSPARENT, 16f, C.accent, 2)); isClickable = true
+                    contentDescription = "What the numbers mean"
+                    setOnClickListener { info.visibility = if (info.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+                }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            })
+            it.addView(ratio)
+            it.addView(info.also { v -> top(v, 10) })
+            it.addView(Slider(this, Preset.values().map { p -> p.multLabel }, Preset.values().indexOf(Preset.BALANCED), preset.ordinal) { i ->
+                preset = Preset.values()[i]; show()
+            }.also { v -> top(v, 12); v.layoutParams.height = dp(64) })
+            it.addView(vmafLine.also { v -> top(v, 8) })
+            it.addView(range.also { v -> top(v, 8); v.layoutParams.height = dp(18) })
+            it.addView(vmafRange.also { v -> top(v, 6) })
+        }.also { top(it, 8) })
+
+        // summary of the choice
+        root.addView(card {
+            pad(it, 16)
+            it.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                for ((label, v) in listOf("Original" to text(Fmt.size(inBytes), 17f, C.fg, bold = true), "HEVC copy" to outV, "Time" to timeV))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                        addView(v.apply { gravity = Gravity.CENTER })
+                        addView(text(label, 12f, C.fg2).apply { gravity = Gravity.CENTER })
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            })
         }.also { top(it, 14) })
+        show()
         root.addView(pill(if (av1.size == 1) "Convert" else "Convert ${av1.size} videos", primary = true) { start() }.also { top(it, 14) })
         root.addView(pill("Choose other videos", primary = false) { pick() }.also { top(it, 8) })
     }
@@ -309,6 +352,7 @@ class MainActivity : Activity() {
                 chips.addView(chip(codecName(s), if (s.isAv1) C.accent else C.bad))
                 hdr(s)?.let { h -> chips.addView(chip(h, C.accent)) }
                 chips.addView(chip(res(s), C.fg2))
+                chips.addView(chip(s.fpsLabel, C.fg2))
             }
             addView(chips.also { c -> top(c, 6) })
             val info = if (s.error != null) s.error!! else
@@ -318,48 +362,55 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    private fun presetCard(p: Preset, outBytes: Long, inBytes: Long): View {
-        val sel = p == preset
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = ripple(round(if (sel) C.accentSoft else C.surface, 20f, if (sel) C.accent else C.line, if (sel) 2 else 1))
-            isClickable = true
-            setOnClickListener { preset = p; render() }
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(text(p.label, 16f, C.fg, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(text(if (sel) "●" else "○", 16f, if (sel) C.accent else C.fg2))
-            })
-            addView(text("${p.multLabel} bitrate", 12f, C.fg2))
-            addView(text("≈ ${Fmt.size(outBytes)}", 20f, if (sel) C.accent else C.fg, bold = true).also { top(it, 8) })
-            addView(text("%.1f× the original".format(outBytes.toDouble() / inBytes), 12f, C.fg2))
-            addView(rangeBar(p).also { top(it, 10) })
-            addView(text("VMAF ${fmt(p.vmafTypical)} typical", 12f, C.fg))
-            addView(text("${fmt(p.vmafLow)}–${fmt(p.vmafHigh)}", 11f, C.fg2))
+    /** Step slider: a track with a tick and a label per step, the chosen step filled, one marked as recommended. */
+    private inner class Slider(ctx: android.content.Context, val labels: List<String>, val recommended: Int, var pos: Int,
+                               val onChange: (Int) -> Unit) : View(ctx) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val r = dp(14).toFloat()
+        private fun xAt(i: Int) = r + (width - 2 * r) * i / (labels.size - 1)
+        override fun onDraw(c: android.graphics.Canvas) {
+            val y = dp(18).toFloat()
+            paint.strokeCap = android.graphics.Paint.Cap.ROUND
+            paint.strokeWidth = dp(6).toFloat()
+            paint.color = C.line; c.drawLine(xAt(0), y, xAt(labels.size - 1), y, paint)
+            paint.color = C.accent; c.drawLine(xAt(0), y, xAt(pos), y, paint)
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            paint.textSize = dp(13).toFloat()
+            for (i in labels.indices) {
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = if (i <= pos) C.onAccentSoft else C.fg2
+                c.drawCircle(xAt(i), y, dp(2).toFloat(), paint)
+                paint.color = if (i == pos) C.accent else C.fg2
+                paint.typeface = if (i == pos || i == recommended) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
+                c.drawText(labels[i], xAt(i), y + dp(32), paint)
+                if (i == recommended) { paint.textSize = dp(10).toFloat(); c.drawText("★", xAt(i), y + dp(46), paint); paint.textSize = dp(13).toFloat() }
+            }
+            paint.color = C.accent; c.drawCircle(xAt(pos), y, r - dp(2), paint)
+            paint.color = C.surface; c.drawCircle(xAt(pos), y, dp(5).toFloat(), paint)
         }
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            parent.requestDisallowInterceptTouchEvent(true)
+            val i = (((e.x - r) / (width - 2 * r)) * (labels.size - 1)).let { Math.round(it) }.coerceIn(0, labels.size - 1)
+            if (i != pos) { pos = i; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); invalidate(); onChange(i) }
+            if (e.action == android.view.MotionEvent.ACTION_UP) performClick()
+            return true
+        }
+        override fun performClick() = super.performClick()
     }
 
-    /** Range bar on a 94–100 VMAF scale: the measured range, with a dot at the typical value. */
-    private fun rangeBar(p: Preset): View {
-        val lo = 94.0; val hi = 100.0
-        fun x(v: Double) = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)
-        return FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(14))
-            addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
-                val w = r - l
-                if (w <= 0 || (v as FrameLayout).childCount > 0) return@addOnLayoutChangeListener
-                v.post {
-                    v.addView(View(context).apply { background = round(C.line, 4f) },
-                        FrameLayout.LayoutParams(w, dp(6), Gravity.CENTER_VERTICAL))
-                    v.addView(View(context).apply { background = round(C.accent, 4f); alpha = 0.55f },
-                        FrameLayout.LayoutParams(((x(p.vmafHigh) - x(p.vmafLow)) * w).toInt().coerceAtLeast(dp(6)), dp(6), Gravity.CENTER_VERTICAL).apply {
-                            leftMargin = (x(p.vmafLow) * w).toInt() })
-                    v.addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.accent); setStroke(dp(2), C.surface) } },
-                        FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER_VERTICAL).apply {
-                            leftMargin = (x(p.vmafTypical) * w).toInt() - dp(7) })
-                }
-            }
+    /** VMAF range bar on a 92–100 scale: the measured range, with a dot at the typical value. */
+    private inner class RangeBar(ctx: android.content.Context) : View(ctx) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var p = Preset.BALANCED
+        fun set(v: Preset) { p = v; invalidate() }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val lo = 92.0; val hi = 100.0; val d = dp(9).toFloat(); val y = height / 2f
+            fun x(v: Double) = (d + (width - 2 * d) * ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)).toFloat()
+            paint.strokeCap = android.graphics.Paint.Cap.ROUND; paint.strokeWidth = dp(6).toFloat()
+            paint.color = C.line; c.drawLine(x(lo), y, x(hi), y, paint)
+            paint.color = C.accent; paint.alpha = 140; c.drawLine(x(p.vmafLow), y, x(p.vmafHigh), y, paint)
+            paint.alpha = 255; c.drawCircle(x(p.vmafTypical), y, d - dp(1), paint)
+            paint.color = C.surface; c.drawCircle(x(p.vmafTypical), y, dp(3).toFloat(), paint)
         }
     }
 
@@ -482,15 +533,8 @@ class MainActivity : Activity() {
         else -> null
     }
 
-    private fun res(s: Source): String {
-        val short = minOf(s.width, s.height)
-        return when {
-            short >= 2160 -> "4K"
-            short >= 1080 -> "1080p"
-            short >= 720 -> "720p"
-            else -> "${s.width}×${s.height}"
-        } + " · ${s.fpsLabel}"
-    }
+    /** Full resolution as shown (portrait videos are stored landscape with a rotation). */
+    private fun res(s: Source) = if (s.rotation == 90 || s.rotation == 270) "${s.height}×${s.width}" else "${s.width}×${s.height}"
 
     private fun duration(sec: Double): String {
         val t = sec.toLong().coerceAtLeast(0)
@@ -505,6 +549,12 @@ class MainActivity : Activity() {
         val framesLeft = (1 - j.progress) * j.src.durationUs / 1e6 * j.src.fps
         return framesLeft / j.fps
     }
+
+    private val INFO = "Bitrate: the copy gets this many times the original video's bitrate. HEVC needs more bits than AV1 for the same picture, so the copy is bigger than the original.\n\n" +
+        "Size: predicted from the bitrate, exact to about ±2 %.\n\n" +
+        "VMAF: how close the copy looks to the original, scored by Netflix's video quality metric. 100 = identical, 95+ hard to tell apart, 98+ practically identical.\n\n" +
+        "Typical and range: the middle and the spread measured on 14 Pixel 9 Pro XL videos. Dark, noisy night scenes land at the low end.\n\n" +
+        "Recommended: Balanced (2×) keeps the copy practically identical at a moderate size."
 
     private fun fmt(v: Double) = if (v >= 99.95) "100" else "%.1f".format(v)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -536,6 +586,7 @@ class MainActivity : Activity() {
         val fg2 = if (night) c(android.R.color.system_neutral2_200) else c(android.R.color.system_neutral2_600)
         val accent = if (night) c(android.R.color.system_accent1_200) else c(android.R.color.system_accent1_600)
         val onAccent = if (night) c(android.R.color.system_accent1_800) else Color.WHITE
+        val onAccentSoft = if (night) c(android.R.color.system_accent1_800) else Color.WHITE
         val accentSoft = if (night) c(android.R.color.system_accent1_700) else c(android.R.color.system_accent1_50)
         val good = if (night) 0xFF8BD88F.toInt() else 0xFF1E8E3E.toInt()
         val warn = if (night) 0xFFFFC46B.toInt() else 0xFFB06000.toInt()
