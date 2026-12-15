@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var scroll: ScrollView
     private var shown = ""
+    private var scrollToList = false
     private val refresh = { render() }
     private var banner: Bitmap? = null
 
@@ -98,7 +99,7 @@ class MainActivity : Activity() {
         render()
         thread {
             val s = uris.distinct().map { Source.probe(applicationContext, it) }
-            runOnUiThread { picked = s; probing = false; render() }
+            runOnUiThread { picked = s; probing = false; scrollToList = true; render() }
         }
     }
 
@@ -154,7 +155,10 @@ class MainActivity : Activity() {
         root.removeAllViews()
         root.addView(header())
         // a new screen starts at the top; a refresh of the same screen keeps its place
-        if (screen != shown) { shown = screen; scroll.post { scroll.scrollTo(0, 0) } } else scroll.post { scroll.scrollTo(0, y) }
+        val newScreen = screen != shown
+        shown = screen
+        if (!newScreen) scroll.post { scroll.scrollTo(0, y) }
+        else if (screen != "picked") scroll.post { scroll.scrollTo(0, 0) }
         when {
             Jobs.list.isNotEmpty() -> renderJobs()
             probing -> root.addView(card { pad(it, 20); it.gravity = Gravity.CENTER_HORIZONTAL
@@ -198,7 +202,18 @@ class MainActivity : Activity() {
 
     private fun renderPicked() {
         val av1 = picked.filter { it.isAv1 && it.error == null }
-        root.addView(section(if (picked.size == 1) "1 video" else "${picked.size} videos"))
+        val heading = section(if (picked.size == 1) "1 video" else "${picked.size} videos")
+        root.addView(heading)
+        // a fresh pick opens with the video list at the top, the banner scrolled away
+        if (scrollToList) {
+            scrollToList = false
+            heading.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    v.removeOnLayoutChangeListener(this)
+                    v.post { scroll.smoothScrollTo(0, t) }
+                }
+            })
+        }
         for (s in picked) root.addView(videoCard(s).also { top(it, 8) })
 
         if (av1.isEmpty()) {
@@ -346,18 +361,16 @@ class MainActivity : Activity() {
         it.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
             addView(text(s.name, 14f, C.fg, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.MIDDLE })
-            val chips = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            // one row when they fit, wrapping only on narrow screens
+            val chips = Flow(this@MainActivity, dp(5), dp(5))
             if (s.error != null) chips.addView(chip("can't read", C.bad))
             else {
                 chips.addView(chip(codecName(s), if (s.isAv1) C.accent else C.bad))
                 hdr(s)?.let { h -> chips.addView(chip(h, C.accent)) }
+                chips.addView(chip(res(s), C.fg2))
+                chips.addView(chip(s.fpsLabel, C.fg2))
             }
             addView(chips.also { c -> top(c, 6) })
-            if (s.error == null) addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(chip(res(s), C.fg2))
-                addView(chip(s.fpsLabel, C.fg2))
-            }.also { c -> top(c, 6) })
             val info = if (s.error != null) s.error!! else
                 "${Fmt.hms(s.durationUs / 1e6).removePrefix("00:")} · ${Fmt.size(s.sizeBytes)} · ${"%.0f".format(s.videoBitrate / 1e6)} Mb/s" +
                     if (!s.isAv1) " · not AV1, will be skipped" else ""
@@ -491,9 +504,38 @@ class MainActivity : Activity() {
     }
 
     private fun chip(s: String, color: Int): View = text(s, 11f, color, bold = true).apply {
-        setPadding(dp(8), dp(2), dp(8), dp(2))
+        setPadding(dp(6), dp(2), dp(6), dp(2))
+        maxLines = 1
         background = round(Color.argb(if (night) 60 else 32, Color.red(color), Color.green(color), Color.blue(color)), 10f)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    /** Lays children out left to right, wrapping to a new line when the next one doesn't fit. */
+    private class Flow(ctx: android.content.Context, val gapX: Int, val gapY: Int) : ViewGroup(ctx) {
+        override fun generateDefaultLayoutParams() = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        override fun generateLayoutParams(p: ViewGroup.LayoutParams?) = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        override fun checkLayoutParams(p: ViewGroup.LayoutParams?) = true
+        override fun onMeasure(wSpec: Int, hSpec: Int) {
+            val maxW = MeasureSpec.getSize(wSpec)
+            var x = 0; var y = 0; var lineH = 0; var usedW = 0
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                c.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+                if (x > 0 && x + c.measuredWidth > maxW) { x = 0; y += lineH + gapY; lineH = 0 }
+                x += c.measuredWidth + gapX; usedW = maxOf(usedW, x - gapX); lineH = maxOf(lineH, c.measuredHeight)
+            }
+            setMeasuredDimension(if (MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY) maxW else usedW, y + lineH)
+        }
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val maxW = r - l
+            var x = 0; var y = 0; var lineH = 0
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                if (x > 0 && x + c.measuredWidth > maxW) { x = 0; y += lineH + gapY; lineH = 0 }
+                c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+                x += c.measuredWidth + gapX; lineH = maxOf(lineH, c.measuredHeight)
+            }
+        }
     }
 
     private fun pill(s: String, primary: Boolean, danger: Boolean = false, onClick: () -> Unit): View = TextView(this).apply {
