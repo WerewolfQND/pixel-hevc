@@ -212,8 +212,16 @@ class MainActivity : Activity() {
                 override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     v.removeOnLayoutChangeListener(this)
                     // short lists: leave room below so the heading can still reach the top of the screen
-                    root.minimumHeight = scroll.height - scroll.paddingTop + t
-                    v.post { scroll.smoothScrollTo(0, t) }
+                    val need = scroll.height - scroll.paddingTop + t
+                    if (root.height >= need) { v.post { scroll.smoothScrollTo(0, t) }; return }
+                    root.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(rv: View, l2: Int, t2: Int, r2: Int, b2: Int, ol2: Int, ot2: Int, or2: Int, ob2: Int) {
+                            rv.removeOnLayoutChangeListener(this)
+                            rv.post { scroll.smoothScrollTo(0, t) }
+                        }
+                    })
+                    root.minimumHeight = need
+                    root.requestLayout()
                 }
             })
         }
