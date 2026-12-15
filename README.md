@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" width="160" alt="pixel-hevc icon"></p>
+<p align="center"><img src="docs/banner.png" width="640" alt="pixel-hevc: AV1 → HEVC converter for Google Pixel"></p>
 
 # pixel-hevc
 

@@ -37,6 +37,7 @@ class Converter(
         var fps = 0.0
         var secs = 0.0
         var folder = ""
+        var uri: Uri? = null
     }
 
     private val TAG = "PixelHevc"
@@ -51,6 +52,7 @@ class Converter(
             val (uri, folder) = createOutput(src.outName)
             outUri = uri
             r.folder = folder
+            r.uri = uri
             val enc = transcode(uri, r)
             r.secs = (System.currentTimeMillis() - t0) / 1000.0
             r.fps = if (r.secs > 0) r.frames / r.secs else 0.0

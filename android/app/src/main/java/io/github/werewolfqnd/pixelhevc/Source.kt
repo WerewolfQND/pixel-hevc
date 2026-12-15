@@ -18,6 +18,8 @@ class Source(val uri: Uri) {
     var relativePath: String? = null
     var codecMime: String? = null
     var error: String? = null
+    /** Small preview frame for the screen (null when none could be made). */
+    var thumb: android.graphics.Bitmap? = null
 
     var width = 0; var height = 0; var rotation = 0
     var durationUs = 0L
@@ -156,7 +158,18 @@ class Source(val uri: Uri) {
             } catch (e: Exception) {
                 s.error = "cannot read: ${e.message ?: e.javaClass.simpleName}"
             }
+            s.thumb = thumbnail(ctx, s)
             return s
+        }
+
+        private fun thumbnail(ctx: Context, s: Source): android.graphics.Bitmap? {
+            try { return ctx.contentResolver.loadThumbnail(s.uri, android.util.Size(360, 360), null) } catch (_: Exception) { }
+            return try {
+                val r = android.media.MediaMetadataRetriever()
+                r.setDataSource(ctx, s.readUri)
+                val b = r.getScaledFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 360, 360)
+                r.release(); b
+            } catch (_: Exception) { null }
         }
     }
 }
