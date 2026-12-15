@@ -91,6 +91,43 @@ object Mp4Meta {
         return loc
     }
 
+    /** Creation/modification times (since 1904) of the movie and of the first track. */
+    class Times(val movieC: Long, val movieM: Long, val trackC: Long, val trackM: Long)
+
+    fun times(fd: FileDescriptor): Times? {
+        val (_, b) = readMoov(fd) ?: return null
+        var mv: Pair<Long, Long>? = null
+        var tk: Pair<Long, Long>? = null
+        walk(b, 8, b.size) { type, s, _ ->
+            if ((type == "mvhd" && mv == null) || (type == "tkhd" && tk == null)) {
+                val bb = ByteBuffer.wrap(b)
+                val t = if (b[s + 8].toInt() == 1) bb.getLong(s + 12) to bb.getLong(s + 20)
+                else (bb.getInt(s + 12).toLong() and 0xffffffffL) to (bb.getInt(s + 16).toLong() and 0xffffffffL)
+                if (type == "mvhd") mv = t else tk = t
+            }
+        }
+        val m = mv ?: return null
+        val t = tk ?: m
+        return Times(m.first, m.second, t.first, t.second)
+    }
+
+    /** Writes the source's dates into mvhd (movie) and tkhd/mdhd (tracks), as the camera wrote them. */
+    fun setTimes(fd: FileDescriptor, t: Times): Int {
+        val (off, b) = readMoov(fd) ?: return 0
+        var n = 0
+        walk(b, 8, b.size) { type, s, _ ->
+            if (type == "mvhd" || type == "tkhd" || type == "mdhd") {
+                val (c, m) = if (type == "mvhd") t.movieC to t.movieM else t.trackC to t.trackM
+                val bb = ByteBuffer.wrap(b)
+                if (b[s + 8].toInt() == 1) { bb.putLong(s + 12, c); bb.putLong(s + 20, m) }
+                else { bb.putInt(s + 12, c.toInt()); bb.putInt(s + 16, m.toInt()) }
+                n++
+            }
+        }
+        FileOutputStream(fd).channel.write(ByteBuffer.wrap(b), off)
+        return n
+    }
+
     /** Writes the capture time into mvhd, tkhd and mdhd. Returns the number of boxes changed. */
     fun setCreationTime(fd: FileDescriptor, t1904: Long): Int {
         val (off, b) = readMoov(fd) ?: return 0

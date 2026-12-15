@@ -56,8 +56,8 @@ class Converter(
             r.fps = if (r.secs > 0) r.frames / r.secs else 0.0
 
             // metadata MediaMuxer can't write: original capture time
-            src.capture1904?.let { t ->
-                ctx.contentResolver.openFileDescriptor(uri, "rw")?.use { Mp4Meta.setCreationTime(it.fileDescriptor, t) }
+            src.times?.let { t ->
+                ctx.contentResolver.openFileDescriptor(uri, "rw")?.use { Mp4Meta.setTimes(it.fileDescriptor, t) }
             }
 
             // checks
@@ -205,8 +205,11 @@ class Converter(
                         info.outputFormat = enc.outputFormat
                         videoOut = mux.addTrack(enc.outputFormat)
                         val audioOut = src.audioFormat?.let { mux.addTrack(it) }
+                        // Pixel's per-video processing metadata track (application/p11-output-meta)
+                        val metaOut = src.metaFormat?.let { f -> try { mux.addTrack(f) } catch (e: Exception) { Log.w(TAG, "meta track not copied: $e"); null } }
                         mux.start(); muxing = true
-                        if (audioOut != null) copyAudio(mux, audioOut)
+                        if (audioOut != null) copySamples(mux, src.audioTrack, audioOut)
+                        if (metaOut != null) copySamples(mux, src.metaTrack, metaOut)
                         continue
                     }
                     if (o < 0) continue
@@ -240,11 +243,11 @@ class Converter(
         return info
     }
 
-    private fun copyAudio(mux: MediaMuxer, track: Int) {
+    private fun copySamples(mux: MediaMuxer, srcTrack: Int, track: Int) {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(ctx, src.readUri, null)
-            ex.selectTrack(src.audioTrack)
+            ex.selectTrack(srcTrack)
             val buf = ByteBuffer.allocate(1 shl 20)
             val bi = MediaCodec.BufferInfo()
             while (true) {

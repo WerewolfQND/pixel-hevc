@@ -13,6 +13,21 @@ android {
         versionCode = 2
         versionName = "0.2"
     }
+    // Fixed key from GitHub secrets (see .github/workflows/android.yml), so updates install over
+    // the previous version. Without it (local builds) the default debug key is used.
+    val ks = System.getenv("ANDROID_KEYSTORE_FILE")
+    signingConfigs {
+        if (ks != null) create("fixed") {
+            storeFile = file(ks)
+            storeType = "pkcs12"
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "pixelhevc"
+            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        getByName("debug") { if (ks != null) signingConfig = signingConfigs.getByName("fixed") }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
