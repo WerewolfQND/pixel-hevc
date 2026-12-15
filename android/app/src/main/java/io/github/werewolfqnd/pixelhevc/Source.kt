@@ -11,6 +11,8 @@ import java.nio.ByteBuffer
 
 /** One input video: what the app knows about it before converting. */
 class Source(val uri: Uri) {
+    /** What we read from: the original bytes when Android allows it (location not blanked out). */
+    var readUri: Uri = uri
     var name = "video.mp4"
     var sizeBytes = 0L
     var relativePath: String? = null
@@ -50,6 +52,24 @@ class Source(val uri: Uri) {
     }
 
     companion object {
+        /**
+         * Android blanks out the GPS bytes of a shared/picked video unless the app holds
+         * ACCESS_MEDIA_LOCATION and asks for the original. Blanking the Pixel's iTunes-style
+         * ©xyz box also leaves the file unreadable for MediaExtractor (0 tracks).
+         */
+        fun original(ctx: Context, uri: Uri): Uri {
+            if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return uri
+            return try {
+                val media = if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(ctx, uri) ?: return uri
+                val orig = MediaStore.setRequireOriginal(media)
+                ctx.contentResolver.openFileDescriptor(orig, "r")?.close() ?: return uri
+                orig
+            } catch (e: Exception) {
+                Log.w("PixelHevc", "no original for $uri: $e")
+                uri
+            }
+        }
+
         fun probe(ctx: Context, uri: Uri): Source {
             val s = Source(uri)
             try {
@@ -67,12 +87,13 @@ class Source(val uri: Uri) {
                         if (c.moveToFirst()) s.relativePath = c.getString(0)
                     }
                 } catch (_: Exception) { }
+                s.readUri = original(ctx, uri)
                 var ex = MediaExtractor()
-                ex.setDataSource(ctx, uri, null)
+                ex.setDataSource(ctx, s.readUri, null)
                 if (ex.trackCount == 0) {
                     ex.release()
                     ex = MediaExtractor()
-                    ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { ex.setDataSource(it.fileDescriptor) }
+                    ctx.contentResolver.openFileDescriptor(s.readUri, "r")!!.use { ex.setDataSource(it.fileDescriptor) }
                 }
                 Log.i("PixelHevc", "probe $uri: ${ex.trackCount} tracks " +
                     (0 until ex.trackCount).joinToString { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME) ?: "?" })
@@ -81,7 +102,10 @@ class Source(val uri: Uri) {
                     if (s.videoTrack < 0 && m.startsWith("video/")) s.videoTrack = i
                     if (s.audioTrack < 0 && m.startsWith("audio/")) s.audioTrack = i
                 }
-                if (s.videoTrack < 0) { ex.release(); s.error = "not a video"; return s }
+                if (s.videoTrack < 0) {
+                    s.error = if (ex.trackCount == 0 && s.readUri == uri) "cannot read: allow Pixel HEVC access to media location (App info → Permissions)" else "not a video"
+                    ex.release(); return s
+                }
                 val vf = ex.getTrackFormat(s.videoTrack)
                 s.videoFormat = vf
                 s.codecMime = vf.getString(MediaFormat.KEY_MIME)
@@ -106,7 +130,7 @@ class Source(val uri: Uri) {
                 ex.release()
                 if (s.sizeBytes <= 0) ctx.contentResolver.openFileDescriptor(uri, "r")?.use { s.sizeBytes = it.statSize }
                 s.videoBytes = (s.sizeBytes - s.audioBytes).coerceAtLeast(0)
-                ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                ctx.contentResolver.openFileDescriptor(s.readUri, "r")?.use { pfd ->
                     s.capture1904 = Mp4Meta.creationTime(pfd.fileDescriptor)
                     s.location = Mp4Meta.location(pfd.fileDescriptor)
                 }

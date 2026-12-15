@@ -68,7 +68,7 @@ class Converter(
             if (srcTransfer != 0 && of?.getNumber(MediaFormat.KEY_COLOR_TRANSFER)?.toInt() != srcTransfer) problems += "HDR transfer changed"
             if (of?.getNumber(MediaFormat.KEY_PROFILE)?.toInt() != CodecProfileLevel.HEVCProfileMain10) problems += "not 10-bit"
             try {
-                EdgeCheck.compare(ctx, src.uri, uri, src.durationUs)?.let { problems += it }
+                EdgeCheck.compare(ctx, src.readUri, uri, src.durationUs)?.let { problems += it }
             } catch (e: Exception) {
                 Log.w(TAG, "edge check failed", e)
                 problems += "edge check could not run"
@@ -159,7 +159,7 @@ class Converter(
             enc.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = enc.createInputSurface()
             enc.start()
-            ex.setDataSource(ctx, src.uri, null)
+            ex.setDataSource(ctx, src.readUri, null)
             ex.selectTrack(src.videoTrack)
             dec.configure(vf, surface, null, 0)
             dec.start()
@@ -243,7 +243,7 @@ class Converter(
     private fun copyAudio(mux: MediaMuxer, track: Int) {
         val ex = MediaExtractor()
         try {
-            ex.setDataSource(ctx, src.uri, null)
+            ex.setDataSource(ctx, src.readUri, null)
             ex.selectTrack(src.audioTrack)
             val buf = ByteBuffer.allocate(1 shl 20)
             val bi = MediaCodec.BufferInfo()

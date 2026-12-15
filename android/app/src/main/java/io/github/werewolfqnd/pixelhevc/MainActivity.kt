@@ -45,6 +45,9 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(scroll)
+        // needed to read videos with their GPS intact (and to read Pixel videos at all, see Source.original)
+        if (checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION), 3)
         handle(intent)
         render()
     }
