@@ -18,7 +18,8 @@ import java.nio.ByteBuffer
  */
 class DirectTranscoder(
     private val input: File, private val output: File, private val src: SourceInfo,
-    private val bitrate: Int, private val surface: Boolean, private val log: Log
+    private val bitrate: Int, private val surface: Boolean, private val log: Log,
+    private val retime: Boolean = false
 ) {
     private val TIMEOUT = 10_000L
 
@@ -76,7 +77,7 @@ class DirectTranscoder(
                     if (n < 0) {
                         dec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true
                     } else {
-                        dec.queueInputBuffer(i, 0, n, ex.sampleTime, 0); ex.advance()
+                        inTimes.add(ex.sampleTime); dec.queueInputBuffer(i, 0, n, ex.sampleTime, 0); ex.advance()
                     }
                 }
             }
@@ -87,6 +88,14 @@ class DirectTranscoder(
                     o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> log.i("decoder output format changed: ${dec.outputFormat}")
                     o >= 0 -> {
                         val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        if (info.size > 0 || (surface && !eos)) {
+                            val expected = inTimes.pollFirst()
+                            if (expected != null && expected != info.presentationTimeUs) {
+                                ptsMismatch++
+                                if (ptsMismatch <= 20) log.i("pts mismatch #$ptsMismatch: decoder=${info.presentationTimeUs} expected=$expected (frame $decoded)")
+                            }
+                            if (retime && expected != null) info.presentationTimeUs = expected
+                        }
                         if (info.size > 0 || surface) {
                             if (surface) {
                                 if (!eos || info.size > 0) { dec.releaseOutputBuffer(o, info.presentationTimeUs * 1000); decoded++ }
@@ -135,12 +144,15 @@ class DirectTranscoder(
                 log.i("progress decoded=$decoded encoded=$encoded ${"%.1f".format(encoded / el)} fps")
             }
         }
+        log.i("decoder pts mismatches: $ptsMismatch (retime=$retime)")
         val el = (System.currentTimeMillis() - t0) / 1000.0
         log.i("frames decoded=$decoded encoded=$encoded in ${"%.1f".format(el)} s (${"%.1f".format(encoded / el)} fps)")
         ex.release(); dec.stop(); dec.release(); enc.stop(); enc.release(); encSurface?.release()
         muxer.stop(); muxer.release()
     }
 
+    private val inTimes = java.util.ArrayDeque<Long>()
+    private var ptsMismatch = 0
     private var layoutLogged = false
 
     private fun copyToEncoder(dec: MediaCodec, o: Int, enc: MediaCodec, ptsUs: Long) {
