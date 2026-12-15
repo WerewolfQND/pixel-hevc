@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 class DirectTranscoder(
     private val input: File, private val output: File, private val src: SourceInfo,
     private val bitrate: Int, private val surface: Boolean, private val log: Log,
-    private val retime: Boolean = false
+    private val retime: Boolean = false, private val decoderName: String? = null
 ) {
     private val TIMEOUT = 10_000L
 
@@ -51,7 +51,8 @@ class DirectTranscoder(
         val decFormat = MediaFormat(src.videoFormat).apply {
             if (!surface) setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUVP010)
         }
-        val dec = MediaCodec.createByCodecName(decInfo.name)
+        val dec = MediaCodec.createByCodecName(decoderName ?: decInfo.name)
+        log.i("using decoder ${dec.name}")
         dec.configure(decFormat, encSurface, null, 0)
         dec.start()
         log.i("decoder output format: ${dec.outputFormat}")

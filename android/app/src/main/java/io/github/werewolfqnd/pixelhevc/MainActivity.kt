@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         when (pipe) {
             "surface", "buffer" -> Thread {
                 try {
-                    DirectTranscoder(input, out, src, bitrate, pipe == "surface", log, intent.getBooleanExtra("retime", false)).run()
+                    DirectTranscoder(input, out, src, bitrate, pipe == "surface", log, intent.getBooleanExtra("retime", false), intent.getStringExtra("dec")).run()
                     done(true, pipe)
                 } catch (e: Throwable) {
                     log.i("EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
