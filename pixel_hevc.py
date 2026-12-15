@@ -427,18 +427,44 @@ def convert(src, idx, total, enc_label, enc_builder):
     bar_done = f"   Video {idx} of {total}  " + T.bar(1.0, max(10, min(40, T.width() - 24))) + "  100%"
     if problems:
         os.replace(tmp, chk)
+        copy_file_dates(src, chk)
         r.status, r.msg = "warn", "; ".join(problems)
         T.end_live([(f"   {warn_s} Check failed: {r.msg} {T.sym('→', '->')} kept as {os.path.basename(chk)}", "red"),
                     (bar_done, "red")])
         return r
     os.replace(tmp, dst)
-    st = os.stat(src)
-    os.utime(dst, (st.st_atime, st.st_mtime))
+    copy_file_dates(src, dst)
     r.status = "ok"
     fps_txt = f" {T.sym('·', '|')} {r.fps:.1f} fps" if r.fps else ""
     T.end_live([(f"   {ok_s} Done in {hms(r.secs)}{fps_txt} {T.sym('·', '|')} {sizes} {T.sym('·', '|')} "
                  f"checks OK{meta_note}", "green"), (bar_done, "green")])
     return r
+
+
+def copy_file_dates(src, dst):
+    """Give dst the same file dates as src: modified/accessed everywhere, and 'Date created'
+    on Windows and macOS (Linux has no settable creation date). Best effort."""
+    st = os.stat(src)
+    os.utime(dst, (st.st_atime, st.st_mtime))
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.windll.kernel32
+            k32.CreateFileW.restype = wintypes.HANDLE
+            # creation time: st_birthtime (Python 3.12+), st_ctime on older Pythons
+            born = getattr(st, "st_birthtime", st.st_ctime)
+            ft = int(born * 10_000_000) + 116444736000000000
+            c = wintypes.FILETIME(ft & 0xFFFFFFFF, ft >> 32)
+            h = k32.CreateFileW(dst, 0x100, 0x7, None, 3, 0x80, None)  # FILE_WRITE_ATTRIBUTES, OPEN_EXISTING
+            if h and h != wintypes.HANDLE(-1).value:
+                k32.SetFileTime(h, ctypes.byref(c), None, None)
+                k32.CloseHandle(h)
+        elif sys.platform == "darwin" and EXIFTOOL:
+            run([EXIFTOOL, "-q", "-q", "-m", "-overwrite_original", "-tagsFromFile", src,
+                 "-FileCreateDate<FileCreateDate", "-FileModifyDate<FileModifyDate", dst])
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------------------------- batch
