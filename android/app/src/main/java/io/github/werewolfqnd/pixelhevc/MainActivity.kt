@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -33,8 +35,16 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preset = runCatching { Preset.valueOf(getPreferences(MODE_PRIVATE).getString("preset", "BALANCED")!!) }.getOrDefault(Preset.BALANCED)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(48), dp(20), dp(24)) }
-        setContentView(ScrollView(this).apply { addView(root) })
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(root) }
+        // Android 15 draws apps edge to edge: keep the content clear of the status and navigation bars
+        scroll.setOnApplyWindowInsetsListener { _, insets ->
+            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            root.setPadding(dp(20) + b.left, dp(16) + b.top, dp(20) + b.right, dp(24) + b.bottom)
+            insets
+        }
+        setContentView(scroll)
         handle(intent)
         render()
     }
@@ -125,7 +135,7 @@ class MainActivity : Activity() {
         for (s in picked) {
             root.addView(text(s.name, 15f).also { gap(it, 8) })
             val note = when {
-                s.error != null -> " — ${s.error}, will be skipped"
+                s.error != null -> " — will be skipped"
                 !s.isAv1 -> " — not AV1, will be skipped"
                 else -> ""
             }
