@@ -222,7 +222,7 @@ class MainActivity : Activity() {
             val out = av1.sumOf { it.predictedBytes(preset.mult) }
             name.text = "${preset.label} ≈ ${Fmt.size(out)}"
             rec.visibility = if (preset == Preset.BALANCED) View.VISIBLE else View.GONE
-            ratio.text = "%.1f× the original · %s the original video bitrate".format(out.toDouble() / inBytes, preset.multLabel)
+            ratio.text = "%.1f× the original size · %s bitrate".format(out.toDouble() / inBytes, preset.multLabel)
             vmafLine.text = "VMAF ${fmt(preset.vmafTypical)} typical"
             vmafRange.text = "Range ${fmt(preset.vmafLow)}–${fmt(preset.vmafHigh)} on 14 Pixel videos"
             range.set(preset)
@@ -351,10 +351,13 @@ class MainActivity : Activity() {
             else {
                 chips.addView(chip(codecName(s), if (s.isAv1) C.accent else C.bad))
                 hdr(s)?.let { h -> chips.addView(chip(h, C.accent)) }
-                chips.addView(chip(res(s), C.fg2))
-                chips.addView(chip(s.fpsLabel, C.fg2))
             }
             addView(chips.also { c -> top(c, 6) })
+            if (s.error == null) addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(chip(res(s), C.fg2))
+                addView(chip(s.fpsLabel, C.fg2))
+            }.also { c -> top(c, 6) })
             val info = if (s.error != null) s.error!! else
                 "${Fmt.hms(s.durationUs / 1e6).removePrefix("00:")} · ${Fmt.size(s.sizeBytes)} · ${"%.0f".format(s.videoBitrate / 1e6)} Mb/s" +
                     if (!s.isAv1) " · not AV1, will be skipped" else ""
@@ -551,8 +554,8 @@ class MainActivity : Activity() {
     }
 
     private val INFO = "Bitrate: the copy gets this many times the original video's bitrate. HEVC needs more bits than AV1 for the same picture, so the copy is bigger than the original.\n\n" +
-        "Size: predicted from the bitrate, exact to about ±2 %.\n\n" +
-        "VMAF: how close the copy looks to the original, scored by Netflix's video quality metric. 100 = identical, 95+ hard to tell apart, 98+ practically identical.\n\n" +
+        "Size: predicted from the bitrate, exact to about ±2\u00a0%.\n\n" +
+        "VMAF: how close the copy looks to the original, scored by Netflix's video quality metric. 100\u00a0= identical, 95+ hard to tell apart, 98+ practically identical.\n\n" +
         "Typical and range: the middle and the spread measured on 14 Pixel 9 Pro XL videos. Dark, noisy night scenes land at the low end.\n\n" +
         "Recommended: Balanced (2×) keeps the copy practically identical at a moderate size."
 
