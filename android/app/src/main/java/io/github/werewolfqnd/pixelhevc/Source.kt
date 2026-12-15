@@ -92,8 +92,6 @@ class Source(val uri: Uri) {
                         }
                     }
                 } catch (e: Exception) { Log.i("PixelHevc", "folder of shared item unknown: $e") }
-                // Pixel camera videos live in DCIM/Camera; put the copy next to them
-                if (s.relativePath == null && s.name.startsWith("PXL_")) s.relativePath = "DCIM/Camera/"
                 if (s.relativePath == null) try {
                     // picked through the system picker: find the same file in MediaStore to learn its folder
                     val media = MediaStore.getMediaUri(ctx, uri)
@@ -101,6 +99,8 @@ class Source(val uri: Uri) {
                         if (c.moveToFirst()) s.relativePath = c.getString(0)
                     }
                 } catch (_: Exception) { }
+                // Pixel camera videos live in DCIM/Camera; put the copy next to them
+                if (s.relativePath == null && s.name.startsWith("PXL_")) s.relativePath = "DCIM/Camera/"
                 s.readUri = original(ctx, uri)
                 var ex = MediaExtractor()
                 ex.setDataSource(ctx, s.readUri, null)
