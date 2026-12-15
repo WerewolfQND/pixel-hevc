@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
  * and write the capture time into the output's mvhd/tkhd/mdhd (MediaMuxer always stamps "now").
  */
 object Mp4Meta {
-    private val CONTAINERS = setOf("moov", "trak", "mdia", "udta", "meta", "minf", "stbl", "edts")
+    private val CONTAINERS = setOf("moov", "trak", "mdia", "udta", "meta", "ilst", "minf", "stbl", "edts")
 
     /** Returns (offset in file, bytes) of the top-level moov box. */
     private fun readMoov(f: File): Pair<Long, ByteArray>? {
@@ -68,8 +68,15 @@ object Mp4Meta {
         var loc: String? = null
         walk(b, 8, b.size) { type, s, e ->
             if (type == "©xyz" && loc == null && e - s > 12) {
-                val n = ByteBuffer.wrap(b, s + 8, 2).short.toInt()
-                loc = String(b, s + 12, minOf(n, e - s - 12), Charsets.UTF_8)
+                loc = if (String(b, s + 12, 4, Charsets.ISO_8859_1) == "data") {
+                    // iTunes-style udta/meta/ilst/©xyz/data: 8-byte header + 8 bytes type/locale
+                    val dsize = ByteBuffer.wrap(b, s + 8, 4).int
+                    String(b, s + 24, dsize - 16, Charsets.UTF_8)
+                } else {
+                    // QuickTime-style udta/©xyz: 2-byte length + 2-byte language
+                    val n = ByteBuffer.wrap(b, s + 8, 2).short.toInt()
+                    String(b, s + 12, minOf(n, e - s - 12), Charsets.UTF_8)
+                }
             }
         }
         return loc
